@@ -40,6 +40,7 @@ class Todo { // ★変更 Todoクラス（Todo1件分の部品の設計図）で
     private String amount = ""; // ★済フォルダ 金額（例：2,000円）。なければ空です。
     private String doneAt = ""; // ★済フォルダ 完了にした日時（例：2026-12-06T21:40:12）。まだなら空です。済フォルダの30日は、この日から数えます。
     private String trashedAt = ""; // ★済フォルダ 「削除」を押した日時。押していなければ空です。
+    private int pos = 0; // ★並べ替え 手で並べた順番（1、2、3…）。0は「まだ手で並べていない」で、そのときは期限の近い順に並びます。
 
     Todo(int id, String title) { // ★変更 コンストラクタ（newのときに値を受け取る部分）です。
         this.id = id; // ★変更 受け取った番号を、この部品のidに入れます。thisは「この部品自身」という意味です。
@@ -95,6 +96,8 @@ class Todo { // ★変更 Todoクラス（Todo1件分の部品の設計図）で
     String getTrashedAt() { return trashedAt; } // ★済フォルダ 「削除」を押した日時を読み出します。
     void setTrashedAt(String trashedAt) { this.trashedAt = trashedAt; } // ★済フォルダ 「削除」を押した日時を書き換えます。
     void setTitle(String title) { this.title = title; } // ★書き換え 題名を書き換えます。
+    int getPos() { return pos; } // ★並べ替え 手で並べた順番を読み出します。
+    void setPos(int pos) { this.pos = pos; } // ★並べ替え 手で並べた順番を書き換えます。
     boolean isTrashed() { return !trashedAt.isEmpty(); } // ★済フォルダ 「削除」を押したものならtrueです。
     boolean fromMail() { return source.equals("mail"); } // ★済フォルダ メールから書き込んだものならtrueです。
 } // ★変更 Todoクラスはここまでです。
@@ -149,6 +152,11 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 // ★済フォルダ 何もしません（2回目からの起動ではいつもここに来ます）。
             } // ★済フォルダ
         } // ★済フォルダ
+        try (PreparedStatement ps = conn.prepareStatement("ALTER TABLE todos ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")) { // ★並べ替え 手で並べた順番の列を足すSQLです。前からあるtodos.dbにも足せます。はじめは全部0（期限の近い順）です。
+            ps.executeUpdate(); // ★並べ替え 実行します。
+        } catch (SQLException e) { // ★並べ替え もう列があるときは断られるので、
+            // ★並べ替え 何もしません（2回目からの起動ではいつもここに来ます）。
+        } // ★並べ替え
         if (firstTime && Files.exists(CSV_FILE)) { // ★追加 初めての起動で、しかもtodos.csvがあるときだけ、
             for (String line : Files.readAllLines(CSV_FILE, StandardCharsets.UTF_8)) { // ★追加 todos.csvをUTF-8で1行ずつ読みます（todos.csvは消しません）。
                 String[] parts = line.split(",", 3); // ★追加 最初の2つのカンマだけで「id」「done」「title」に区切ります。
@@ -161,7 +169,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
     } // ★追加
 
     static void load() throws SQLException { // ★変更 【取得】データベースから全件を読み込んで、todos（List）に戻すメソッドです。
-        try (PreparedStatement ps = conn.prepareStatement("SELECT id, done, title, source, due, amount, done_at, trashed_at FROM todos ORDER BY id"); // ★変更 全件を番号の小さい順に取り出すSQLです。
+        try (PreparedStatement ps = conn.prepareStatement("SELECT id, done, title, source, due, amount, done_at, trashed_at, pos FROM todos ORDER BY id"); // ★変更 全件を番号の小さい順に取り出すSQLです。
              ResultSet rs = ps.executeQuery()) { // ★変更 SQLを実行し、結果の表をrsに受け取ります。
             while (rs.next()) { // ★変更 rs.next()で1行ずつ進みます。行が残っているあいだくり返します。
                 Todo todo = new Todo(rs.getInt("id"), rs.getString("title")); // ★変更 その行のidとtitleでTodoを作ります。
@@ -171,6 +179,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 todo.setAmount(rs.getString("amount")); // ★済フォルダ 金額を入れます。
                 todo.setDoneAt(rs.getString("done_at")); // ★済フォルダ 完了にした日時を入れます。
                 todo.setTrashedAt(rs.getString("trashed_at")); // ★済フォルダ 「削除」を押した日時を入れます。
+                todo.setPos(rs.getInt("pos")); // ★並べ替え 手で並べた順番を入れます。
                 todo = migrateOldMailTitle(todo); // ★済フォルダ 前の版で「【秘書】〜（期限 〜）」と題名に書いていたものを、列に分け直します。
                 todos.add(todo); // ★変更 作ったTodoをtodosに戻します。
                 if (todo.getId() >= nextId) { // ★変更 このidが今のnextId以上なら、
@@ -181,7 +190,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
     } // ★変更
 
     static void insertTodo(Todo todo) throws IOException { // ★追加 【登録】Todoを1件、データベースに入れるメソッドです。
-        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO todos (id, done, title, source, due, amount, done_at, trashed_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")) { // ★追加 ?の場所にあとから値を入れます（入力された文字をそのままSQLに混ぜないので安全です）。
+        try (PreparedStatement ps = conn.prepareStatement("INSERT INTO todos (id, done, title, source, due, amount, done_at, trashed_at, pos) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)")) { // ★追加 ?の場所にあとから値を入れます（入力された文字をそのままSQLに混ぜないので安全です）。
             ps.setInt(1, todo.getId()); // ★追加 1つ目の?にidを入れます。
             ps.setInt(2, todo.isDone() ? 1 : 0); // ★追加 2つ目の?に、完了なら1、まだなら0を入れます。
             ps.setString(3, todo.getTitle()); // ★追加 3つ目の?にtitleを入れます。
@@ -190,6 +199,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             ps.setString(6, todo.getAmount()); // ★済フォルダ 6つ目の?に金額を入れます。
             ps.setString(7, todo.getDoneAt()); // ★済フォルダ 7つ目の?に、完了にした日時を入れます。
             ps.setString(8, todo.getTrashedAt()); // ★済フォルダ 8つ目の?に、「削除」を押した日時を入れます。
+            ps.setInt(9, todo.getPos()); // ★並べ替え 9つ目の?に、手で並べた順番を入れます。
             ps.executeUpdate(); // ★追加 実行します。実行した時点でファイルに保存されます。
         } catch (SQLException e) { // ★追加 データベースで問題が起きたら、
             throw new IOException(e); // ★追加 IOExceptionに包んで伝えます（サーバーの処理の中ではIOExceptionしか伝えられないためです）。
@@ -197,7 +207,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
     } // ★追加
 
     static void updateTodo(Todo todo) throws IOException { // ★済フォルダで変更 【更新】Todoの完了・未完了と、完了の日時・削除の日時などを、まとめてデータベースに書き込むメソッドです。
-        try (PreparedStatement ps = conn.prepareStatement("UPDATE todos SET done = ?, title = ?, source = ?, due = ?, amount = ?, done_at = ?, trashed_at = ? WHERE id = ?")) { // ★追加 指定した番号の行のdoneを書き換えるSQLです。
+        try (PreparedStatement ps = conn.prepareStatement("UPDATE todos SET done = ?, title = ?, source = ?, due = ?, amount = ?, done_at = ?, trashed_at = ?, pos = ? WHERE id = ?")) { // ★追加 指定した番号の行のdoneを書き換えるSQLです。
             ps.setInt(1, todo.isDone() ? 1 : 0); // ★追加 1つ目の?に、新しいdone（1か0）を入れます。
             ps.setString(2, todo.getTitle()); // ★済フォルダ 題名です。
             ps.setString(3, todo.getSource()); // ★済フォルダ どこから来たかです。
@@ -205,7 +215,8 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             ps.setString(5, todo.getAmount()); // ★済フォルダ 金額です。
             ps.setString(6, todo.getDoneAt()); // ★済フォルダ 完了にした日時です。
             ps.setString(7, todo.getTrashedAt()); // ★済フォルダ 「削除」を押した日時です。
-            ps.setInt(8, todo.getId()); // ★済フォルダで変更 8つ目の?に、書き換える行のidを入れます。
+            ps.setInt(8, todo.getPos()); // ★並べ替え 手で並べた順番です。
+            ps.setInt(9, todo.getId()); // ★並べ替えで変更 9つ目の?に、書き換える行のidを入れます。
             ps.executeUpdate(); // ★追加 実行します。
         } catch (SQLException e) { // ★追加
             throw new IOException(e); // ★追加
@@ -244,6 +255,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         fixed.setAmount(m.group(3) == null ? "" : m.group(3)); // ★済フォルダ 金額があれば列に入れます。
         fixed.setDoneAt(todo.getDoneAt()); // ★済フォルダ 完了の日時を引き継ぎます。
         fixed.setTrashedAt(todo.getTrashedAt()); // ★済フォルダ 削除の日時を引き継ぎます。
+        fixed.setPos(todo.getPos()); // ★並べ替え 手で並べた順番も引き継ぎます。
         try { // ★済フォルダ
             updateTodo(fixed); // ★済フォルダ データベースも書き直します。次からはこの変換は起きません。
         } catch (IOException e) { // ★済フォルダ
@@ -260,6 +272,9 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             } // ★済フォルダ
         } // ★済フォルダ
         list.sort((a, b) -> { // ★並び順 期限の近いものを上にします。
+            if (a.getPos() != b.getPos()) { // ★並べ替え 手で並べた順番がちがえば、
+                return Integer.compare(a.getPos(), b.getPos()); // ★並べ替え その順番を優先します（全部0のあいだは、ここを通らず期限の順になります）。
+            } // ★並べ替え
             if (a.getDue().isEmpty() != b.getDue().isEmpty()) { // ★並び順 片方だけに期限があれば、
                 return a.getDue().isEmpty() ? 1 : -1; // ★並び順 期限のあるほうを上にします。
             } // ★並び順
@@ -268,6 +283,77 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         }); // ★並び順
         return list; // ★済フォルダ 返します。
     } // ★済フォルダ
+
+    static boolean handOrdered(Todo except) { // ★並べ替え 手で並べている最中かどうかを返すメソッドです。未完了のどれかに順番（1以上）が付いていれば、手で並べている最中です。
+        for (Todo todo : activeTodos()) { // ★並べ替え 未完了を1件ずつ見て、
+            if (todo != except && todo.getPos() > 0) { // ★並べ替え 調べている本人以外に、順番の付いたものがあれば、
+                return true; // ★並べ替え 手で並べている最中です。
+            } // ★並べ替え
+        } // ★並べ替え
+        return false; // ★並べ替え なければ、期限の近い順のままです。
+    } // ★並べ替え
+
+    static void renumber(List<Todo> ordered) throws IOException { // ★並べ替え 受け取った並びのとおりに、1、2、3…と順番を付け直すメソッドです。
+        for (int i = 0; i < ordered.size(); i++) { // ★並べ替え 上から1件ずつ、
+            Todo todo = ordered.get(i); // ★並べ替え i番目のTodoです。
+            if (todo.getPos() != i + 1) { // ★並べ替え 順番が変わるものだけ、
+                todo.setPos(i + 1); // ★並べ替え 新しい順番を入れて、
+                updateTodo(todo); // ★並べ替え データベースにも書き込みます。
+            } // ★並べ替え
+        } // ★並べ替え
+    } // ★並べ替え
+
+    static void placeNew(Todo todo) throws IOException { // ★並べ替え 新しく足したもの・戻したものの置き場所を決めるメソッドです。
+        if (!handOrdered(todo)) { // ★並べ替え 手で並べていなければ、
+            if (todo.getPos() != 0) { // ★並べ替え 古い順番が残っていたら、
+                todo.setPos(0); // ★並べ替え 0に戻して（期限の近い順に入ります）、
+                updateTodo(todo); // ★並べ替え データベースにも書き込みます。
+            } // ★並べ替え
+            return; // ★並べ替え ここで終わります。
+        } // ★並べ替え
+        List<Todo> others = activeTodos(); // ★並べ替え 今の並びです。
+        others.remove(todo); // ★並べ替え 本人はいったん外します。
+        int at = others.size(); // ★並べ替え 入れる場所です。はじめは一番下にしておきます。
+        if (!todo.getDue().isEmpty()) { // ★並べ替え 期限があれば、期限のあるものどうしの間に入れます（期限のないものを手で上に置いていても、その上には割り込みません）。
+            int afterSooner = -1; // ★並べ替え 自分と同じか早い期限のもののうち、一番下にあるものの場所です。なければ-1です。
+            int firstLater = -1; // ★並べ替え 自分より遅い期限のもののうち、一番上にあるものの場所です。なければ-1です。
+            for (int i = 0; i < others.size(); i++) { // ★並べ替え 上から見ていき、
+                String due = others.get(i).getDue(); // ★並べ替え そのTodoの期限です。
+                if (due.isEmpty()) { // ★並べ替え 期限がなければ、
+                    continue; // ★並べ替え 目印にしないので飛ばします。
+                } // ★並べ替え
+                if (due.compareTo(todo.getDue()) <= 0) { // ★並べ替え 自分と同じか早い期限なら、
+                    afterSooner = i; // ★並べ替え その場所を覚えます（下へ行くほど書き換わります）。
+                } else if (firstLater < 0) { // ★並べ替え 自分より遅い期限で、まだ覚えていなければ、
+                    firstLater = i; // ★並べ替え 最初の1件の場所を覚えます。
+                } // ★並べ替え
+            } // ★並べ替え
+            if (afterSooner >= 0) { // ★並べ替え 早い期限のものがあれば、
+                at = afterSooner + 1; // ★並べ替え そのすぐ下に入れます。
+            } else if (firstLater >= 0) { // ★並べ替え なくて、遅い期限のものがあれば、
+                at = firstLater; // ★並べ替え そのすぐ上に入れます。
+            } // ★並べ替え どちらもなければ、一番下のままです。
+        } // ★並べ替え
+        others.add(at, todo); // ★並べ替え 決めた場所に入れて、
+        renumber(others); // ★並べ替え 順番を付け直します。
+    } // ★並べ替え
+
+    static void placeBack(Todo todo) throws IOException { // ★並べ替え 済フォルダから戻したもの・完了を外したものを、前にいた場所へ戻すメソッドです。
+        if (todo.getPos() <= 0 || !handOrdered(todo)) { // ★並べ替え 前の順番を覚えていない、または手で並べていなければ、
+            placeNew(todo); // ★並べ替え 新しく足したときと同じ決め方にします。
+            return; // ★並べ替え ここで終わります。
+        } // ★並べ替え
+        List<Todo> others = activeTodos(); // ★並べ替え 今の並びです。
+        others.remove(todo); // ★並べ替え 本人はいったん外します。
+        int at = 0; // ★並べ替え 入れる場所です。
+        for (Todo other : others) { // ★並べ替え 1件ずつ見て、
+            if (other.getPos() < todo.getPos()) { // ★並べ替え 前の自分より上にいたものの数だけ、
+                at++; // ★並べ替え 下へずらします。
+            } // ★並べ替え
+        } // ★並べ替え
+        others.add(at, todo); // ★並べ替え 前にいた場所に入れて、
+        renumber(others); // ★並べ替え 順番を付け直します。
+    } // ★並べ替え
 
     static List<Todo> recentDone() { // ★済フォルダ 完了したTodoのうち、新しい順に5件までを返すメソッドです。これが一覧に取り消し線つきで残ります。
         List<Todo> list = new ArrayList<>(); // ★済フォルダ 入れ物です。
@@ -704,6 +790,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         newTodo.setAmount(item[2].equals("-") ? "" : item[2]); // ★済フォルダ 金額があれば入れます。
         todos.add(newTodo); // ★秘書 一覧に足します。
         insertTodo(newTodo); // ★秘書 データベースにも登録します（ふつうの「追加」と同じやり方です）。
+        placeNew(newTodo); // ★並べ替え 手で並べている最中なら、期限を見て入る場所を決めます。
         nextId++; // ★秘書 次のTodoのために、番号を1増やします。
         return secretaryTitle(item); // ★秘書 書き込んだ内容（やること・期限・金額）を文にして返します。
     } // ★秘書
@@ -933,6 +1020,12 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .chip.due{color:var(--navy);background:var(--blue-soft)}
         .chip.urgent{color:#fff;background:var(--urgent)}
         .done .chip{opacity:.6}
+        .grip{flex:none;width:28px;height:44px;margin:-10px -6px -10px -10px;display:grid;place-items:center;color:#AEB9C8;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+        .grip:hover{color:var(--blue)}
+        .item.dragging{background:#fff;border:1.5px solid var(--blue);border-radius:10px;padding-left:8px;padding-right:8px;box-shadow:0 6px 18px rgba(31,42,68,.14);position:relative;z-index:2}
+        .item.dragging .grip{color:var(--blue);cursor:grabbing}
+        .sortbar{text-align:right;margin:4px 0 0}
+        .sortbar button{background:#fff;border:1px solid #B9C9EA;color:var(--blue);font-size:13px;font-weight:700;min-height:36px;padding:0 14px;border-radius:999px;cursor:pointer}
         .del{flex:none;width:44px;height:44px;margin:-10px -10px -10px 0;display:grid;place-items:center;color:#9A978F;text-decoration:none;border-radius:999px}
         .del:hover{color:#B91C1C;background:#FDECEC}
         .empty{color:var(--muted);text-align:center;padding:28px 0;margin:0}
@@ -1006,12 +1099,54 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
           .page-head .title{display:none}
         }
         """; // ★画面 見た目の決まり（CSS）です。Javaの「テキストブロック（3つの"で囲む書き方）」で、何行もの文字をそのまま書いています。幅900px未満はスマホの形、900px以上はタブレットの形（左にノート、右にSecretary）になります。
+    static final String DRAG_JS = """
+        (function () { // つまみを引っぱって並べ替える動きです。ページを読み込むたびに1回だけ動きます。
+          var list = document.querySelector('.note .list'); // Todoの一覧を探します。
+          if (!list) { return; } // 一覧がなければ何もしません。
+          var drag = null; // 今つかんでいる行です。つかんでいなければnullです。
+          function rows() { return Array.prototype.slice.call(list.querySelectorAll('li[data-id]')); } // 並べ替えられる行（未完了）を全部集めます。
+          list.addEventListener('pointerdown', function (e) { // 指やマウスで押したとき、
+            var grip = e.target.closest('.grip'); // 押したのがつまみかどうかを調べます。
+            if (!grip) { return; } // つまみでなければ何もしません（文字を押せば書き換え、×を押せば削除のままです）。
+            drag = grip.closest('li'); // つまみのある行をつかみます。
+            drag.classList.add('dragging'); // つかんだ行を浮かせて見せます。
+            grip.setPointerCapture(e.pointerId); // 指が行の外に出ても、動きを追い続けます。
+            e.preventDefault(); // 文字の選択や画面のスクロールが始まらないようにします。
+          });
+          list.addEventListener('pointermove', function (e) { // つかんだまま動かしているあいだ、
+            if (!drag) { return; } // つかんでいなければ何もしません。
+            var others = rows().filter(function (r) { return r !== drag; }); // つかんだ行以外の行です。
+            var before = null; // この行の上に入れる、という行です。
+            for (var i = 0; i < others.length; i++) { // 上から順に見て、
+              var box = others[i].getBoundingClientRect(); // その行の画面での位置です。
+              if (e.clientY < box.top + box.height / 2) { before = others[i]; break; } // 指がその行の真ん中より上なら、その上に入れます。
+            }
+            if (before) { // 入れる場所が見つかれば、
+              if (drag.nextElementSibling !== before) { list.insertBefore(drag, before); } // その上へ動かします（もうそこにあれば動かしません）。
+            } else if (others.length) { // 一番下より下なら、
+              var last = others[others.length - 1]; // 未完了の最後の行です。
+              if (last.nextElementSibling !== drag) { list.insertBefore(drag, last.nextElementSibling); } // その下へ動かします（完了した行より上にとどめます）。
+            }
+          });
+          function drop() { // 指を離したとき、
+            if (!drag) { return; } // つかんでいなければ何もしません。
+            drag.classList.remove('dragging'); // 浮かせた見た目を元に戻します。
+            drag = null; // つかむのをやめます。
+            var ids = rows().map(function (r) { return r.getAttribute('data-id'); }).join(','); // 新しい並びの番号を「3,1,2」の形にします。
+            fetch('/reorder', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: 'ids=' + ids }) // サーバーに新しい並びを送って覚えてもらいます。
+              .then(function () { if (!document.querySelector('.sortbar') && rows().length > 1) { location.reload(); } }); // はじめて手で並べたときは、「日付順に並べ直す」ボタンを出すために読み込み直します。
+          }
+          list.addEventListener('pointerup', drop); // 指を離したら、並びを送ります。
+          list.addEventListener('pointercancel', drop); // 途中で止められたときも、同じようにします。
+        })();
+        """; // ★並べ替え つまみで並べ替える動き（JavaScript）です。CSSと同じくテキストブロックで書き、画面の最後に入れます。
 
     static final String ICON_MAIL = "<svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><rect x='3' y='5' width='18' height='14' rx='2'/><path d='M3 7l9 6 9-6'/></svg>"; // ★画面 封筒の絵（メール）です。
     static final String ICON_LIST = "<svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M9 6h11M9 12h11M9 18h11'/><path d='M4 6l1 1 2-2M4 12l1 1 2-2M4 18l1 1 2-2'/></svg>"; // ★画面 チェックつきの一覧の絵（Todo）です。
     static final String ICON_DESK = "<svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M4 4h16v16H4z'/><path d='M8 9h8M8 13h5'/></svg>"; // ★画面 伝票の絵（依頼）です。
     static final String ICON_FOLDER = "<svg width='22' height='22' viewBox='0 0 24 24' fill='none' stroke='#5F6470' stroke-width='2' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M3 7h18v13H3z'/><path d='M3 7l2-3h14l2 3'/><path d='M9 12h6'/></svg>"; // ★画面 箱の絵（済フォルダ）です。
     static final String ICON_X = "<svg width='18' height='18' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2.2' stroke-linecap='round' aria-hidden='true'><path d='M6 6l12 12M18 6L6 18'/></svg>"; // ★画面 ×の印（削除）です。
+    static final String ICON_GRIP = "<svg width='18' height='18' viewBox='0 0 24 24' fill='currentColor' aria-hidden='true'><circle cx='9' cy='6' r='1.6'/><circle cx='15' cy='6' r='1.6'/><circle cx='9' cy='12' r='1.6'/><circle cx='15' cy='12' r='1.6'/><circle cx='9' cy='18' r='1.6'/><circle cx='15' cy='18' r='1.6'/></svg>"; // ★並べ替え 6つの点（つまみ）の絵です。
     static final String ICON_CHECK = "<svg width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='#fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round' aria-hidden='true'><path d='M5 12l5 5 9-10'/></svg>"; // ★画面 チェックの印です。
 
     static volatile String lastRunAt = ""; // ★画面 受信箱を最後に読んだ時刻（例：21:40）です。
@@ -1069,7 +1204,11 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         return text; // ★画面 まだ先なら、日付だけです。
     } // ★画面
 
-    static String todoRow(Todo todo) { // ★画面 一覧の1行を作るメソッドです。
+    static String todoRow(Todo todo) { // ★並べ替え つまみのない1行を作るメソッドです（Secretaryの画面で使います）。
+        return todoRow(todo, false); // ★並べ替え つまみなしで作ります。
+    } // ★並べ替え
+
+    static String todoRow(Todo todo, boolean grip) { // ★画面 一覧の1行を作るメソッドです。gripがtrueなら、左に並べ替えのつまみを付けます。
         String chips = ""; // ★画面 小さな札を並べる文字です。
         if (todo.fromMail()) { // ★画面 メールから来たものなら、
             chips += "<span class='chip mail'>メール</span>"; // ★画面 「メール」の札を付けます。
@@ -1081,7 +1220,10 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         if (!todo.getAmount().isEmpty() && !todo.getAmount().equals("-")) { // ★画面 金額があれば、
             chips += "<span class='chip'>" + escapeHtml(todo.getAmount()) + "</span>"; // ★画面 金額の札です。
         } // ★画面
-        String html = "<li class='item" + (todo.isDone() ? " done" : "") + "'>"; // ★画面 1行の始まりです。完了ならdoneを付けて、取り消し線を引きます。
+        String html = "<li class='item" + (todo.isDone() ? " done" : "") + "'" + (grip ? " data-id='" + todo.getId() + "'" : "") + ">"; // ★画面 1行の始まりです。完了ならdoneを付けて、取り消し線を引きます。★並べ替え つまみがあるときは、番号をdata-idに入れておきます。
+        if (grip) { // ★並べ替え つまみを付けるなら、
+            html += "<span class='grip' aria-hidden='true'>" + ICON_GRIP + "</span>"; // ★並べ替え 左端に、引っぱるためのつまみを置きます。
+        } // ★並べ替え
         html += "<a class='check' href='/done?id=" + todo.getId() + "' aria-label='" + (todo.isDone() ? "完了を外す" : "完了にする") + "'><span>" + (todo.isDone() ? ICON_CHECK : "") + "</span></a>"; // ★画面 チェック欄です。押すと完了・未完了が切り替わります。
         html += "<div class='body'><a class='t' href='/?edit=" + todo.getId() + "' title='押すと書き換えられます'>" + escapeHtml(todo.getTitle()) + "</a>"; // ★画面 やることの文字です（記号は安全な形に直してから出します）。
         html += chips.isEmpty() ? "" : "<div class='chips'>" + chips + "</div>"; // ★画面 札があれば並べます。
@@ -1121,10 +1263,13 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         if (active.isEmpty() && done.isEmpty()) { // ★画面 何もなければ、
             html += "<p class='empty'>やることは、いまゼロです</p>"; // ★画面 そう出します。
         } else { // ★画面 あれば、
+            if (handOrdered(null) && active.size() > 1) { // ★並べ替え 手で並べている最中で、未完了が2件以上あれば、
+                html += "<form class='sortbar' method='post' action='/sortdue'><button>日付順に並べ直す</button></form>"; // ★並べ替え 期限の近い順に戻すボタンを出します。
+            } // ★並べ替え
             html += "<ul class='list'>"; // ★画面 一覧の始まりです。
             int editId = query != null && query.startsWith("edit=") ? parseId(query.substring(5)) : -1; // ★書き換え 「?edit=3」なら、3番を書き換え中にします。
             for (Todo todo : active) { // ★画面 未完了を先に（期限の近い順に）、
-                html += todo.getId() == editId ? editRow(todo) : todoRow(todo); // ★書き換え 書き換え中のものは入力欄に、ほかはふつうの1行にします。
+                html += todo.getId() == editId ? editRow(todo) : todoRow(todo, true); // ★書き換え 書き換え中のものは入力欄に、ほかはふつうの1行にします。★並べ替え 未完了には、つまみを付けます。
             } // ★画面
             for (Todo todo : done) { // ★画面 新しい完了5件をその下に、
                 html += todo.getId() == editId ? editRow(todo) : todoRow(todo); // ★書き換え 完了したものも書き換えられます。
@@ -1150,7 +1295,8 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             html += "</ul>"; // ★済フォルダ 一覧を閉じます。
         } // ★済フォルダ
         html += "</details>"; // ★済フォルダ 済フォルダを閉じます。
-        html += "<form class='clear' method='post' action='/clear'><button>全部消す（済フォルダへ）</button></form></main>"; // ★画面 「全部消す」は、見えているものを済フォルダに入れます。元に戻せます。
+        html += "<form class='clear' method='post' action='/clear'><button>全部消す（済フォルダへ）</button></form></main>";
+        html += "<script>" + DRAG_JS + "</script>"; // ★並べ替え つまみを引っぱって並べ替える動きを入れます。 // ★画面 「全部消す」は、見えているものを済フォルダに入れます。元に戻せます。
         return html; // ★画面 返します。
     } // ★画面
 
@@ -1242,6 +1388,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     newTodo.setDue(due); // ★期限 期限を入れます（なければ空のままです）。 今の番号とtitleでTodoを1件作り（doneはfalse）、変数newTodoに入れます。
                     todos.add(newTodo); // ★変更 Listに追加します。
                     insertTodo(newTodo); // ★変更 データベースにも登録します。
+                    placeNew(newTodo); // ★並べ替え 手で並べている最中なら、期限を見て入る場所を決めます。
                     nextId++; // ★変更 次のTodoのために、番号を1増やします。
                 } // ★変更
                 exchange.getResponseHeaders().set("Location", "/"); // 戻り先（Location）を「/」にすると伝えます。
@@ -1258,6 +1405,9 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                             todo.setDone(!todo.isDone());
                                 todo.setDoneAt(todo.isDone() ? LocalDateTime.now().toString() : ""); // ★済フォルダ 完了にしたら、その日時を覚えます（新しい完了5件を選ぶのと、30日を数えるのに使います）。外したら空に戻します。
                                 updateTodo(todo); // ★済フォルダで変更 完了を切り替えたあと、データベースも書き換えます。
+                                if (!todo.isDone()) { // ★並べ替え 完了を外して一覧の上に戻ったら、
+                                    placeBack(todo); // ★並べ替え 前にいた場所に戻します。
+                                } // ★並べ替え
                                 break;
                             }
                         }
@@ -1299,6 +1449,11 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                         } // ★済フォルダ
                     } // ★済フォルダ
                 } // ★済フォルダ
+                for (Todo todo : new ArrayList<>(todos)) { // ★並べ替え 戻したものを1件ずつ、
+                    if (ids.contains(todo.getId()) && !todo.isDone() && !todo.isTrashed()) { // ★並べ替え 未完了で一覧に戻ったものなら、
+                        placeBack(todo); // ★並べ替え 前にいた場所に戻します。
+                    } // ★並べ替え
+                } // ★並べ替え
                 lastDeletedIds = new ArrayList<>(); // ★済フォルダ 2回戻さないように、覚えていた番号を空にします。
                 redirect(exchange, "/?msg=restored"); // ★済フォルダ 一覧に戻って、「元に戻しました」を出してもらいます。
                 return; // ★済フォルダ ここで抜けます。
@@ -1317,6 +1472,36 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 } // ★書き換え
                 redirect(exchange, "/"); // ★書き換え 一覧に戻ります。
                 return; // ★書き換え ここで抜けます。
+            } else if (path.equals("/reorder") && method.equals("POST")) { // ★並べ替え つまみで並べ替えたら（画面のJavaScriptが送ってきます）、
+                String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★並べ替え 送られてきた中身（例：ids=3,1,2）を読みます。
+                List<Todo> ordered = new ArrayList<>(); // ★並べ替え 新しい並びを入れる入れ物です。
+                List<Todo> active = activeTodos(); // ★並べ替え 今の未完了です。
+                for (String part : formValue(form, "ids").split(",")) { // ★並べ替え 送られてきた番号を順に、
+                    int id = parseId(part.strip()); // ★並べ替え 数にして、
+                    for (Todo todo : active) { // ★並べ替え 未完了から探し、
+                        if (todo.getId() == id && !ordered.contains(todo)) { // ★並べ替え 見つかれば（同じものを2回入れないようにして）、
+                            ordered.add(todo); // ★並べ替え その順に入れます。
+                        } // ★並べ替え
+                    } // ★並べ替え
+                } // ★並べ替え
+                for (Todo todo : active) { // ★並べ替え 送られてこなかった未完了があれば（別の画面で足した直後など）、
+                    if (!ordered.contains(todo)) { // ★並べ替え まだ入っていなければ、
+                        ordered.add(todo); // ★並べ替え 一番下に入れます。
+                    } // ★並べ替え
+                } // ★並べ替え
+                renumber(ordered); // ★並べ替え この並びで順番を付け直します。
+                exchange.sendResponseHeaders(204, -1); // ★並べ替え 204（うまくいった、返すものはない）を返します。画面はもう並んでいるので、読み込み直しません。
+                exchange.close(); // ★並べ替え この通信を終わらせます。
+                return; // ★並べ替え ここで抜けます。
+            } else if (path.equals("/sortdue") && method.equals("POST")) { // ★並べ替え 「日付順に並べ直す」が押されたら、
+                for (Todo todo : activeTodos()) { // ★並べ替え 未完了を1件ずつ、
+                    if (todo.getPos() != 0) { // ★並べ替え 順番が付いていれば、
+                        todo.setPos(0); // ★並べ替え 0に戻して、
+                        updateTodo(todo); // ★並べ替え データベースにも書き込みます。全部0になると、期限の近い順に並びます。
+                    } // ★並べ替え
+                } // ★並べ替え
+                redirect(exchange, "/"); // ★並べ替え 一覧に戻ります。
+                return; // ★並べ替え ここで抜けます。
             } else if (path.equals("/dismiss") && method.equals("GET")) { // ★画面 お知らせの「閉じる」が押されたら、
                 bannerDismissed = true; // ★画面 閉じたことを覚えて、
                 redirect(exchange, "/"); // ★画面 一覧に戻ります。
