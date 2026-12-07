@@ -1491,7 +1491,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 html += setupForm(back); // ★メール登録で変更 「メールを登録する」ボタンと登録の欄を出します（前は README を見てファイルを作ってもらっていました）。
             } // ★メール登録
         } // ★画面
-        html += "</section><section class='card'><h2>日報（読んだメール）</h2><ul class='log'>"; // ★画面 2枚目のカード（日報）の始まりです。
+        html += "</section><section class='card'><h2>daily report（読んだメール）</h2><ul class='log'>"; // ★画面 2枚目のカード（日報）の始まりです。★画面で変更 見出しを「日報」から「daily report」にしました。
         List<String[]> seen = loadSeen(); // ★画面 秘書が最近読んだメールです。
         int limit = aside ? 6 : 20; // ★画面 右の欄では6件、Secretaryの画面では20件まで出します。
         for (int i = 0; i < seen.size() && i < limit; i++) { // ★画面 新しい順に、
