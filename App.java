@@ -1504,7 +1504,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         } // ★画面
         html += "</ul></section>"; // ★画面 日報を閉じます。
         boolean open = aside || !secretaryMessage.isEmpty(); // ★画面 貼る欄は、タブレットの右の欄では開いておき、スマホのSecretaryの画面では、結果があるときだけ開いておきます。
-        html += "<section class='card'><details" + (open ? " open" : "") + "><summary>メールを貼って読んでもらう</summary>"; // ★画面 3枚目のカード（メールを貼る欄）です。detailsは押すと開いたり閉じたりする部品です。
+        html += "<section class='card'><details" + (open ? " open" : "") + "><summary>AIにメールを読んでもらう</summary>"; // ★画面で変更 見出しを「AIにメールを読んでもらう」にしました。3枚目のカード（メールを貼る欄）です。detailsは押すと開いたり閉じたりする部品です。
         if (!secretaryMessage.isEmpty()) { // ★画面 前に頼んだ結果があれば、
             html += "<p class='msg'>" + escapeHtml(secretaryMessage) + "</p>"; // ★画面 結果を出します。
         } // ★画面
