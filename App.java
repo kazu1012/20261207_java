@@ -290,6 +290,31 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         return todos.size() - visibleTodos().size(); // ★済フォルダ 全体から、見えている数を引きます。
     } // ★済フォルダ
 
+    static String titleOf(int id) { // ★済フォルダ 番号から、やることの文字を返すメソッドです。お知らせに「何を済フォルダに入れたか」を出すのに使います。
+        for (Todo todo : todos) { // ★済フォルダ 1件ずつ見て、
+            if (todo.getId() == id) { // ★済フォルダ 番号が一致したら、
+                return todo.getTitle(); // ★済フォルダ その文字を返します。
+            } // ★済フォルダ
+        } // ★済フォルダ
+        return ""; // ★済フォルダ 見つからなければ空です。
+    } // ★済フォルダ
+
+    static String folderDate(Todo todo) { // ★済フォルダ 済フォルダに入った日時を返すメソッドです。削除したものは削除の日時、完了したものは完了の日時です。
+        return todo.isTrashed() ? todo.getTrashedAt() : todo.getDoneAt(); // ★済フォルダ 削除していれば削除の日時、そうでなければ完了の日時を返します。
+    } // ★済フォルダ
+
+    static List<Todo> folderTodos() { // ★済フォルダ 済フォルダの中身を、新しく入った順に返すメソッドです。済フォルダを開いたときに見せます。
+        List<Todo> visible = visibleTodos(); // ★済フォルダ 一覧に見えているものです。
+        List<Todo> list = new ArrayList<>(); // ★済フォルダ 入れ物です。
+        for (Todo todo : todos) { // ★済フォルダ 1件ずつ見て、
+            if (!visible.contains(todo)) { // ★済フォルダ 一覧に見えていなければ、済フォルダの中なので、
+                list.add(todo); // ★済フォルダ 足します。
+            } // ★済フォルダ
+        } // ★済フォルダ
+        list.sort((a, b) -> folderDate(b).compareTo(folderDate(a))); // ★済フォルダ 入った日時の新しい順に並べます。
+        return list; // ★済フォルダ 返します。
+    } // ★済フォルダ
+
     static void sweepFolder() throws IOException { // ★済フォルダ 済フォルダの中で、30日たったものを完全に消すメソッドです。画面を開くたびに呼びます。
         List<Todo> visible = visibleTodos(); // ★済フォルダ 見えているものです（これは消しません）。
         LocalDate today = LocalDate.now(); // ★済フォルダ 今日の日付です。
@@ -911,9 +936,19 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .del{flex:none;width:44px;height:44px;margin:-10px -10px -10px 0;display:grid;place-items:center;color:#9A978F;text-decoration:none;border-radius:999px}
         .del:hover{color:#B91C1C;background:#FDECEC}
         .empty{color:var(--muted);text-align:center;padding:28px 0;margin:0}
-        .folder{display:flex;gap:10px;align-items:center;margin-top:12px;background:#FAF8F4;border:1px solid #EEEAE2;border-radius:12px;padding:12px 14px}
+        .folder{margin-top:12px;background:#FAF8F4;border:1px solid #EEEAE2;border-radius:12px}
+        .folder summary{display:flex;gap:10px;align-items:center;min-height:52px;padding:8px 14px;cursor:pointer;list-style:none}
+        .folder summary::-webkit-details-marker{display:none}
+        .folder summary::after{content:'開く';flex:none;margin-left:auto;font-size:12px;color:var(--muted)}
+        .folder[open] summary::after{content:'閉じる'}
         .folder b{font-size:14px}.folder b span{font-weight:500;color:var(--muted)}
-        .folder small{display:block;font-size:11px;line-height:1.5;color:var(--muted)}
+        .folder small{display:block;font-size:11px;font-weight:400;line-height:1.5;color:var(--muted)}
+        .folder ul{list-style:none;margin:0;padding:0 14px 6px}
+        .folder li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #EEEAE2;font-size:14px}
+        .folder li span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
+        .folder li time{flex:none;font-size:11px;color:var(--muted)}
+        .folder li a{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid #B9C9EA;border-radius:999px;color:var(--blue);background:#fff;text-decoration:none;font-size:13px;font-weight:700}
+        .notice.near{margin:16px 0 0}
         .clear{text-align:right;margin:8px 0 0}
         .clear button{background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;min-height:36px;padding:0 10px;border-radius:999px}
         .clear button:hover{color:#B91C1C;background:#FDECEC}
@@ -1081,13 +1116,6 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         if (lastRunWritten > 0 && !bannerDismissed) { // ★画面 最後に受信箱を読んだとき書き込んだものがあり、まだ閉じていなければ、
             html += "<div class='banner'>" + ICON_MAIL.replace("currentColor", "#B5432B") + "<div><b>メールから" + lastRunWritten + "件書き込みました</b><br>" + lastRunAt + " に受信箱を読みました</div><a href='/dismiss'>閉じる</a></div>"; // ★画面 朱色のお知らせを出します。「閉じる」で消せます。
         } // ★画面
-        if ("msg=trash".equals(query)) { // ★画面 削除したあとなら、
-            html += "<p class='notice'><span>済フォルダに入れました</span><a href='/undo'>元に戻す</a></p>"; // ★画面 お知らせと「元に戻す」ボタンです。
-        } else if ("msg=cleared".equals(query)) { // ★画面 全部消したあとなら、
-            html += "<p class='notice'><span>" + lastDeletedIds.size() + "件を済フォルダに入れました</span><a href='/undo'>元に戻す</a></p>"; // ★画面 件数と「元に戻す」ボタンです。
-        } else if ("msg=restored".equals(query)) { // ★画面 元に戻したあとなら、
-            html += "<p class='notice'><span>元に戻しました</span></p>"; // ★画面 そう伝えます。
-        } // ★画面
         html += "<form method='post' action='/add'><div class='add'><label for='todo' style='position:absolute;left:-9999px'>やることを入力</label><input id='todo' name='todo' placeholder='やることを入力' autocomplete='off'><button class='btn'>追加</button></div>"; // ★画面 追加の欄です。
         html += "<div class='add-sub'><label for='due'>期限（なくてもよい）</label><input id='due' type='date' name='due'></div></form>"; // ★期限 自分で足すTodoにも、期限を付けられるようにします。// ★画面 追加の欄です。
         if (active.isEmpty() && done.isEmpty()) { // ★画面 何もなければ、
@@ -1103,8 +1131,25 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             } // ★画面
             html += "</ul>"; // ★画面 一覧を閉じます。
         } // ★画面
-        int folder = folderCount(); // ★画面 済フォルダに入っている数です。
-        html += "<div class='folder'>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder + "件</span></b><small>完了の6件目より古いものと、削除したものを保管しています。完了（削除）から30日たつと、完全に消えます</small></div></div>"; // ★画面 済フォルダは件数だけを出します（中身は見せません）。
+        if ("msg=trash".equals(query) && !lastDeletedIds.isEmpty()) { // ★済フォルダで移動 削除したあとなら、済フォルダのすぐ上に、
+            html += "<p class='notice near'><span>「" + escapeHtml(titleOf(lastDeletedIds.get(0))) + "」を済フォルダに入れました</span><a href='/undo'>元に戻す</a></p>"; // ★済フォルダで移動 何を入れたかと「元に戻す」ボタンを出します。
+        } else if ("msg=cleared".equals(query) && !lastDeletedIds.isEmpty()) { // ★済フォルダで移動 全部消したあとなら、
+            html += "<p class='notice near'><span>" + lastDeletedIds.size() + "件を済フォルダに入れました</span><a href='/undo'>元に戻す</a></p>"; // ★済フォルダで移動 件数と「元に戻す」ボタンです。
+        } else if ("msg=restored".equals(query)) { // ★済フォルダで移動 元に戻したあとなら、
+            html += "<p class='notice near'><span>元に戻しました</span></p>"; // ★済フォルダで移動 そう伝えます。
+        } // ★済フォルダで移動
+        List<Todo> folder = folderTodos(); // ★済フォルダ 済フォルダの中身です。
+        html += "<details class='folder'><summary>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder.size() + "件</span></b><small>完了の6件目より古いものと、削除したものが入っています。30日たつと完全に消えます</small></div></summary>"; // ★済フォルダ 見出しです。押すと中身が開き、もう一度押すと閉じます。
+        if (!folder.isEmpty()) { // ★済フォルダ 中身があれば、
+            html += "<ul>"; // ★済フォルダ 中身の一覧の始まりです。
+            for (Todo todo : folder) { // ★済フォルダ 新しく入った順に1件ずつ、
+                String put = folderDate(todo); // ★済フォルダ 済フォルダに入った日時です。
+                String when = put.length() >= 10 ? (todo.isTrashed() ? "削除 " : "完了 ") + LocalDate.parse(put.substring(0, 10)).format(DateTimeFormatter.ofPattern("M/d")) : ""; // ★済フォルダ 「削除 12/7」「完了 12/6」の形にします。
+                html += "<li><span>" + escapeHtml(todo.getTitle()) + "</span><time>" + when + "</time><a href='/restore?id=" + todo.getId() + "'>戻す</a></li>"; // ★済フォルダ やること・日付・「戻す」ボタンの1行です。
+            } // ★済フォルダ
+            html += "</ul>"; // ★済フォルダ 一覧を閉じます。
+        } // ★済フォルダ
+        html += "</details>"; // ★済フォルダ 済フォルダを閉じます。
         html += "<form class='clear' method='post' action='/clear'><button>全部消す（済フォルダへ）</button></form></main>"; // ★画面 「全部消す」は、見えているものを済フォルダに入れます。元に戻せます。
         return html; // ★画面 返します。
     } // ★画面
@@ -1242,6 +1287,16 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     if (ids.contains(todo.getId()) && todo.isTrashed()) { // ★済フォルダ 戻す番号で、削除されていたら、
                         todo.setTrashedAt(""); // ★済フォルダ 削除の日時を空に戻します。これで一覧に戻ります。
                         updateTodo(todo); // ★済フォルダ データベースにも書き込みます。
+                    } // ★済フォルダ
+                } // ★済フォルダ
+                if (path.equals("/restore")) { // ★済フォルダ 済フォルダの「戻す」なら、
+                    List<Todo> visible = visibleTodos(); // ★済フォルダ 一覧に見えているものです。
+                    for (Todo todo : todos) { // ★済フォルダ 1件ずつ見て、
+                        if (ids.contains(todo.getId()) && todo.isDone() && !visible.contains(todo)) { // ★済フォルダ 古い完了のため、まだ済フォルダに残っていたら、
+                            todo.setDone(false); // ★済フォルダ 未完了に戻し、
+                            todo.setDoneAt(""); // ★済フォルダ 完了の日時も空にします。これで一覧に戻ります。
+                            updateTodo(todo); // ★済フォルダ データベースにも書き込みます。
+                        } // ★済フォルダ
                     } // ★済フォルダ
                 } // ★済フォルダ
                 lastDeletedIds = new ArrayList<>(); // ★済フォルダ 2回戻さないように、覚えていた番号を空にします。
