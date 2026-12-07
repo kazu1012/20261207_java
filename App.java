@@ -68,7 +68,28 @@ class Todo { // ★変更 Todoクラス（Todo1件分の部品の設計図）で
     String getDue() { return due; } // ★済フォルダ 期限を読み出します。
     void setDue(String due) { this.due = due; } // ★済フォルダ 期限を書き換えます。
     String getAmount() { return amount; } // ★済フォルダ 金額を読み出します。
-    void setAmount(String amount) { this.amount = amount; } // ★済フォルダ 金額を書き換えます。
+    void setAmount(String amount) { this.amount = formatAmount(amount); } // ★金額 金額を書き換えます。数字だけなら「12,000円」の形にそろえます。
+
+    static String formatAmount(String amount) { // ★金額 「12000」「１２０００円」「¥12000」などを「12,000円」の形にするメソッドです。
+        if (amount == null) { // ★金額 何もなければ、
+            return ""; // ★金額 空を返します。
+        } // ★金額
+        String text = amount.strip(); // ★金額 前後の空白を取ります。
+        StringBuilder digits = new StringBuilder(); // ★金額 数字だけを集める入れ物です。
+        for (char c : text.toCharArray()) { // ★金額 1文字ずつ見て、
+            if (c >= '０' && c <= '９') { // ★金額 全角の数字なら、
+                digits.append((char) (c - '０' + '0')); // ★金額 半角の数字にして足します。
+            } else if (c >= '0' && c <= '9') { // ★金額 半角の数字なら、
+                digits.append(c); // ★金額 そのまま足します。
+            } else if (",，、 　円¥￥\\".indexOf(c) < 0) { // ★金額 カンマ・空白・円・¥ 以外の文字（「約」「万」など）があれば、
+                return text; // ★金額 書いたとおりのまま返します（「約2万円」などは、そのままにします）。
+            } // ★金額
+        } // ★金額
+        if (digits.length() == 0 || digits.length() > 15) { // ★金額 数字がない、または長すぎるときは、
+            return text; // ★金額 そのまま返します。
+        } // ★金額
+        return String.format("%,d円", Long.parseLong(digits.toString())); // ★金額 3けたごとにカンマを入れ、最後に「円」を付けます。
+    } // ★金額
     String getDoneAt() { return doneAt; } // ★済フォルダ 完了にした日時を読み出します。
     void setDoneAt(String doneAt) { this.doneAt = doneAt; } // ★済フォルダ 完了にした日時を書き換えます。
     String getTrashedAt() { return trashedAt; } // ★済フォルダ 「削除」を押した日時を読み出します。
@@ -1045,7 +1066,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         String html = "<li><form class='edit' method='post' action='/edit'><input type='hidden' name='id' value='" + todo.getId() + "'>"; // ★書き換え フォームの始まりです。どのTodoかを番号で送ります。
         html += "<label for='edit-title' style='position:absolute;left:-9999px'>やること</label><input id='edit-title' name='title' value='" + escapeHtml(todo.getTitle()) + "' autofocus>"; // ★書き換え やることの欄です。今の文字を入れておきます。
         html += "<div class='row'><label>期限 <input type='date' name='due' value='" + escapeHtml(todo.getDue()) + "'></label>"; // ★書き換え 期限の欄です。
-        html += "<label>金額 <input name='amount' value='" + escapeHtml(todo.getAmount()) + "' placeholder='例：2,000円' size='10'></label></div>"; // ★書き換え 金額の欄です。
+        html += "<label>金額 <input name='amount' value='" + escapeHtml(todo.getAmount()) + "' placeholder='例：2000' size='10' onblur=\"var d=this.value.replace(/[０-９]/g,function(c){return String.fromCharCode(c.charCodeAt(0)-65248)}).replace(/[,，、\\s円¥￥]/g,'');if(/^\\d{1,15}$/.test(d)){this.value=Number(d).toLocaleString('ja-JP')+'円'}\"></label></div>"; // ★書き換え 金額の欄です。
         html += "<div class='acts'><a class='btn ghost' href='/'>やめる</a><button class='btn'>保存</button></div></form></li>"; // ★書き換え 「やめる」と「保存」です。
         return html; // ★書き換え 返します。
     } // ★書き換え
