@@ -694,10 +694,14 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
 
     static String secretaryPrompt(String received, String mail) { // ★秘書 Ollamaに渡す「頼み方の文」を作るメソッドです。
         return "次のメールから、期限のあるやることを1行だけ出してください。\n" // ★秘書 何をしてほしいかを最初に書きます。
-                + "形式は「期限(YYYY-MM-DD) | やること | 金額」です。金額がなければ「-」と書いてください。\n" // ★秘書 答えの形を決めます。Javaで読み取りやすくするためです。
-                + "やることには、だれに・何をするかが分かるように書いてください（例：〇〇航空の遅延補償（12/3 XX123便）を申し込む）。\n" // ★秘書 前の実験では「補償の申し込み」と短すぎたので、書き方を指定します。
+                + "形式は「期限(YYYY-MM-DD) | やること | 金額」です。\n" // ★秘書 答えの形を決めます。Javaで読み取りやすくするためです。
+                + "やることには、だれに・何をするかが分かるように書いてください。宛名（〇〇様）は入れないでください。\n" // ★秘書 前の実験では「補償の申し込み」と短すぎたので、書き方を指定します。★金額 「（青木様）」が混ざったので、宛名を入れないよう頼みます。
+                + "金額は、メールに「〇〇円」と書いてあれば、その金額を書いてください。書いていなければ「-」と書いてください。\n" // ★金額 小さいモデルが金額を「-」で済ませたので、はっきり頼みます。
                 + "期限が「〇日以内」のように書かれていたら、受信日から計算してください。\n" // ★秘書 日付が書かれていないメールのためです。
                 + "やることがなければ「なし」とだけ答えてください。説明は書かないでください。\n\n" // ★秘書 余計な文を書かせないためです。
+                + "【答えの例】\n" // ★金額 小さいモデルは見本をまねるのが得意なので、答えの見本を2行見せます。
+                + "2027-01-02 | 〇〇航空の遅延補償（12/3 XX123便）を申し込む | -\n" // ★金額 金額のない例です。
+                + "2026-12-20 | 〇〇ガスの11月分の料金を支払う | 5,280円\n\n" // ★金額 金額のある例です。
                 + "【受信日】" + received + "\n" // ★秘書 受信日を渡します。
                 + "【メール】\n" + mail; // ★秘書 メールの中身を渡します。
     } // ★秘書
@@ -777,6 +781,50 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         } // ★秘書
         return null; // ★秘書 合う行がなければnullを返します。
     } // ★秘書
+
+    static final java.util.regex.Pattern YEN = java.util.regex.Pattern.compile("(?:[¥￥]\\s*([0-9０-９][0-9０-９,，]*))|(?:([0-9０-９][0-9０-９,，]*)\\s*円)"); // ★金額 「8,640円」「¥8640」のような金額を見つける型です。
+    static final String[] MONEY_WORDS = {"金額", "料金", "代金", "請求", "支払", "合計", "税込", "振込", "会費", "受講料", "参加費"}; // ★金額 金額のそばによく書かれる言葉です。
+
+    static String amountFromMail(String mail) { // ★金額 AIが金額を拾えなかったとき、メールの本文からJavaで金額を拾い直すメソッドです。拾えなければ「-」を返します。
+        List<String> nearWord = new ArrayList<>(); // ★金額 金額の言葉と同じ行にあった金額です。
+        List<String> all = new ArrayList<>(); // ★金額 メールに出てきた金額の全部です（同じ金額は1つにまとめます）。
+        for (String line : mail.split("\n")) { // ★金額 メールを1行ずつ見て、
+            java.util.regex.Matcher m = YEN.matcher(line); // ★金額 その行の中から金額を探します。
+            boolean hasWord = false; // ★金額 この行に、金額の言葉があるかどうかです。
+            for (String word : MONEY_WORDS) { // ★金額 金額の言葉を1つずつ、
+                if (line.contains(word)) { // ★金額 行の中にあれば、
+                    hasWord = true; // ★金額 あった印を付けます。
+                } // ★金額
+            } // ★金額
+            while (m.find()) { // ★金額 見つかった金額を1つずつ、
+                String amount = Todo.formatAmount(m.group(1) != null ? m.group(1) : m.group(2)); // ★金額 「8,640円」の形にそろえます。
+                if (hasWord && !nearWord.contains(amount)) { // ★金額 金額の言葉がある行なら、
+                    nearWord.add(amount); // ★金額 こちらに入れます。
+                } // ★金額
+                if (!all.contains(amount)) { // ★金額 まだ入れていない金額なら、
+                    all.add(amount); // ★金額 全部の方にも入れます。
+                } // ★金額
+            } // ★金額
+        } // ★金額
+        if (!nearWord.isEmpty()) { // ★金額 金額の言葉と同じ行に金額があれば、
+            return nearWord.get(0); // ★金額 最初の1つを使います（「ご請求金額：8,640円」など）。
+        } // ★金額
+        if (all.size() == 1) { // ★金額 言葉の手がかりはないけれど、金額が1つしか書いていなければ、
+            return all.get(0); // ★金額 それを使います。
+        } // ★金額
+        return "-"; // ★金額 金額がない、またはいくつもあってどれか決められないときは、当て推量で入れず「-」にします。
+    } // ★金額
+
+    static String[] fillFromMail(String[] item, String mail) { // ★金額 AIの答え（期限・やること・金額）を、メールの中身を見て整えるメソッドです。
+        if (item == null) { // ★金額 答えが読み取れていなければ、
+            return null; // ★金額 何もせずnullを返します。
+        } // ★金額
+        item[1] = item[1].replaceAll("[（(][^（）()]*様[）)]", "").strip(); // ★金額 やることに「（青木様）」のような宛名が混ざっていたら取ります。
+        if (!item[2].matches(".*[0-9０-９].*")) { // ★金額 AIの答えの金額に数字がなければ（「-」や空など）、
+            item[2] = amountFromMail(mail); // ★金額 メールの中からJavaで拾い直します。
+        } // ★金額
+        return item; // ★金額 整えた答えを返します。
+    } // ★金額
 
     static String secretaryTitle(String[] item) { // ★秘書 {期限, やること, 金額} から、Todoの題名を作るメソッドです。
         String extra = item[2].isEmpty() || item[2].equals("-") ? "" : "・" + item[2]; // ★秘書 金額があるときだけ「・2,000円」を足します。
@@ -914,7 +962,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     Mail mail = Mailbox.parse(box.fetch(uid)); // ★秘書 メールを受け取って、件名・本文などを取り出します。
                     String answer = askOllama(secretaryPrompt(mail.received.toString(), // ★秘書 Macの中のOllamaに、受信日と、
                             "件名：" + mail.subject + "\n差出人：" + mail.from + "\n\n" + cut(mail.text, 3000))); // ★秘書 件名・差出人・本文（3000文字まで）を渡して頼みます。
-                    String[] item = parseSecretaryLine(answer); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。
+                    String[] item = fillFromMail(parseSecretaryLine(answer), mail.subject + "\n" + mail.text); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。★金額 金額がなければメールから拾い直し、宛名を取ります。
                     String result; // ★秘書 このメールの結果です。
                     if (item != null) { // ★秘書 読み取れたら、
                         result = "書き込んだ：" + onWeb(() -> addSecretaryTodo(item)); // ★秘書 画面の係にTodoを書き込んでもらいます。
@@ -1609,7 +1657,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     try { // ★秘書 Ollamaとのやりとりは失敗することがあるので試します。
                         String answer = askOllama(secretaryPrompt(received, mail)); // ★秘書 Ollamaに頼んで、答えを受け取ります。
                         secretaryRaw = answer.strip(); // ★秘書 答えそのものを覚えておきます。
-                        String[] item = parseSecretaryLine(answer); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。
+                        String[] item = fillFromMail(parseSecretaryLine(answer), mail); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。★金額 金額がなければメールから拾い直し、宛名を取ります。
                         if (item != null) { // ★秘書 読み取れたら、
                             secretaryMessage = "Todoに書き込みました：" + addSecretaryTodo(item); // ★秘書 秘書の印を付けてTodoに書き込み、何を書いたかを伝えます。
                         } else if (secretaryRaw.startsWith("なし")) { // ★秘書 「なし」と答えたら、
