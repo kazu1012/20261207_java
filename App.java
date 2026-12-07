@@ -806,13 +806,56 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         return "-"; // ★金額 金額がない、またはいくつもあってどれか決められないときは、当て推量で入れず「-」にします。
     } // ★金額
 
-    static String[] fillFromMail(String[] item, String mail) { // ★金額 AIの答え（期限・やること・金額）を、メールの中身を見て整えるメソッドです。
+    static final java.util.regex.Pattern MAIL_DATE = java.util.regex.Pattern.compile("(?:(\\d{4})年)?(\\d{1,2})月(\\d{1,2})日"); // ★期限の確かめ 「2026年12月21日」「12月26日」のような、メールに書かれた日付を見つける型です。
+
+    static List<LocalDate> datesInMail(String mail, LocalDate received) { // ★期限の確かめ メールに書かれた日付を、重ならないように全部集めて返すメソッドです。
+        StringBuilder half = new StringBuilder(); // ★期限の確かめ 全角の数字を半角に直した文です。
+        for (char c : mail.toCharArray()) { // ★期限の確かめ 1文字ずつ見て、
+            half.append(c >= '０' && c <= '９' ? (char) (c - '０' + '0') : c); // ★期限の確かめ 全角の数字なら半角にして足します。
+        } // ★期限の確かめ
+        List<LocalDate> dates = new ArrayList<>(); // ★期限の確かめ 見つけた日付を入れる入れ物です。
+        java.util.regex.Matcher m = MAIL_DATE.matcher(half); // ★期限の確かめ 日付を探します。
+        while (m.find()) { // ★期限の確かめ 見つかるたびに、
+            try { // ★期限の確かめ 「2月30日」のようなありえない日付もあるので試します。
+                int year = m.group(1) != null ? Integer.parseInt(m.group(1)) : received.getYear(); // ★期限の確かめ 年が書いてあればその年、なければ受信日の年にします。
+                LocalDate date = LocalDate.of(year, Integer.parseInt(m.group(2)), Integer.parseInt(m.group(3))); // ★期限の確かめ 日付にします。
+                if (m.group(1) == null && date.isBefore(received)) { // ★期限の確かめ 年が書いてなくて、受信日より前になったら（12月に届いた「1月10日」など）、
+                    date = date.plusYears(1); // ★期限の確かめ 次の年のことだと考えます。
+                } // ★期限の確かめ
+                if (!dates.contains(date)) { // ★期限の確かめ まだ入れていなければ、
+                    dates.add(date); // ★期限の確かめ 入れます。
+                } // ★期限の確かめ
+            } catch (java.time.DateTimeException e) { // ★期限の確かめ ありえない日付なら、
+                // ★期限の確かめ 飛ばします。
+            } // ★期限の確かめ
+        } // ★期限の確かめ
+        return dates; // ★期限の確かめ 返します。
+    } // ★期限の確かめ
+
+    static String tidyTask(String task) { // ★文の整え AIが書いたやることの文を整えるメソッドです。
+        String t = task.replaceAll("[（(][^（）()]*様[）)]", ""); // ★金額 「（青木様）」のような、かっこに入った宛名を取ります。
+        t = t.replaceFirst("^[^\\s　|]{1,12}?[ 　]?様[がはへのに、,]?[ 　]*", ""); // ★文の整え 頭にある「青木 様が」「〇〇様は」のような宛名を取ります。
+        t = t.replaceAll("[ 　]*[-－—–]+[ 　]*$", ""); // ★文の整え 終わりに混ざった「-」を取ります（金額の欄の「-」が混ざることがあるためです）。
+        t = t.replaceAll("(?<=[^\\x00-\\x7F]) +(?=[0-9A-Za-z])|(?<=[0-9A-Za-z,.]) +(?=[^\\x00-\\x7F])", ""); // ★文の整え 「12 月」「5,000 円」のような、日本語と数字・英字の間の余計な空白を詰めます。
+        return t.strip(); // ★文の整え 前後の空白を取って返します。
+    } // ★文の整え
+
+    static String[] fillFromMail(String[] item, String mail, LocalDate received) { // ★金額 AIの答え（期限・やること・金額）を、メールの中身を見て整えるメソッドです。★期限の確かめ 受信日も受け取るようにしました。
         if (item == null) { // ★金額 答えが読み取れていなければ、
             return null; // ★金額 何もせずnullを返します。
         } // ★金額
-        item[1] = item[1].replaceAll("[（(][^（）()]*様[）)]", "").strip(); // ★金額 やることに「（青木様）」のような宛名が混ざっていたら取ります。
+        String cleaned = tidyTask(item[1]); // ★文の整え やることの文を整えます。
+        if (!cleaned.isEmpty()) { // ★文の整え 整えたあとも文が残っていれば（全部消えてしまったときは、元のままにします）、
+            item[1] = cleaned; // ★文の整え 整えた文にします。
+        } // ★文の整え
+        List<LocalDate> dates = datesInMail(mail, received); // ★期限の確かめ メールに書かれた日付です。
+        if (dates.size() == 1 && !dates.contains(LocalDate.parse(item[0]))) { // ★期限の確かめ メールに日付が1つだけ書いてあり、AIの答えた期限がそれと違えば、
+            item[0] = dates.get(0).toString(); // ★期限の確かめ メールに書いてある日付に直します（小さいモデルが日付を取り違えることがあるためです）。日付がいくつもあるときや、「7日以内」のように日付がないときは、AIの答えのままです。
+        } // ★期限の確かめ
         if (!item[2].matches(".*[0-9０-９].*")) { // ★金額 AIの答えの金額に数字がなければ（「-」や空など）、
             item[2] = amountFromMail(mail); // ★金額 メールの中からJavaで拾い直します。
+        } else { // ★金額 数字があれば、
+            item[2] = Todo.formatAmount(item[2]); // ★金額 「7,700 円」のような書き方を「7,700円」の形にそろえます。
         } // ★金額
         return item; // ★金額 整えた答えを返します。
     } // ★金額
@@ -1032,7 +1075,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     Mail mail = Mailbox.parse(box.fetch(uid)); // ★秘書 メールを受け取って、件名・本文などを取り出します。
                     String answer = askOllama(secretaryPrompt(mail.received.toString(), // ★秘書 Macの中のOllamaに、受信日と、
                             "件名：" + mail.subject + "\n差出人：" + mail.from + "\n\n" + cut(mail.text, 3000))); // ★秘書 件名・差出人・本文（3000文字まで）を渡して頼みます。
-                    String[] item = fillFromMail(parseSecretaryLine(answer), mail.subject + "\n" + mail.text); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。★金額 金額がなければメールから拾い直し、宛名を取ります。
+                    String[] item = fillFromMail(parseSecretaryLine(answer), mail.subject + "\n" + mail.text, mail.received); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。★金額 金額がなければメールから拾い直し、宛名を取ります。
                     String result; // ★秘書 このメールの結果です。
                     if (item != null) { // ★秘書 読み取れたら、
                         result = "書き込んだ：" + onWeb(() -> addSecretaryTodo(item)); // ★秘書 画面の係にTodoを書き込んでもらいます。
@@ -1788,7 +1831,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★秘書 送られてきた中身を全部読みます。
                 String mail = formValue(form, "mail").strip(); // ★秘書 貼られたメールです。前後の空白は取ります。
                 String received = formValue(form, "received").strip(); // ★秘書 受信日です。
-                if (received.isEmpty()) { // ★秘書 受信日が空なら、
+                if (validDate(received).isEmpty()) { // ★秘書 受信日が空なら（★期限の確かめ 日付として読めないときも）、
                     received = LocalDate.now().toString(); // ★秘書 今日の日付にします。
                 } // ★秘書
                 secretaryRaw = ""; // ★秘書 前の答えを消しておきます。
@@ -1798,7 +1841,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     try { // ★秘書 Ollamaとのやりとりは失敗することがあるので試します。
                         String answer = askOllama(secretaryPrompt(received, mail)); // ★秘書 Ollamaに頼んで、答えを受け取ります。
                         secretaryRaw = answer.strip(); // ★秘書 答えそのものを覚えておきます。
-                        String[] item = fillFromMail(parseSecretaryLine(answer), mail); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。★金額 金額がなければメールから拾い直し、宛名を取ります。
+                        String[] item = fillFromMail(parseSecretaryLine(answer), mail, LocalDate.parse(received)); // ★秘書 答えから「期限 | やること | 金額」を読み取ります。★金額 金額がなければメールから拾い直し、宛名を取ります。
                         if (item != null) { // ★秘書 読み取れたら、
                             secretaryMessage = "Todoに書き込みました：" + addSecretaryTodo(item); // ★秘書 秘書の印を付けてTodoに書き込み、何を書いたかを伝えます。
                         } else if (secretaryRaw.startsWith("なし")) { // ★秘書 「なし」と答えたら、
