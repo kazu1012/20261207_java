@@ -117,9 +117,11 @@ class Mailbox implements AutoCloseable { // ★秘書 IMAP（メールを読む�
         return uids; // ★秘書 見つかった番号を返します（古い順です）。
     } // ★秘書
 
+    static final int MAX_MAIL_BYTES = 1024 * 1024; // ★大きさ 1通で受け取るのは、頭から1MBまでです。本文はふつう頭にあり、大きいのは後ろの添付ファイルなので、やることを読むにはこれで足ります。
+
     byte[] fetch(long uid) throws IOException { // ★秘書 番号（UID）のメールを1通まるごと受け取るメソッドです。BODY.PEEKなので、メールは「既読」になりません。
         String tag = "A" + (++tagNo); // ★秘書 この命令の番号です。
-        out.write((tag + " UID FETCH " + uid + " (BODY.PEEK[])\r\n").getBytes(StandardCharsets.US_ASCII)); // ★秘書 FETCH命令を送ります。
+        out.write((tag + " UID FETCH " + uid + " (BODY.PEEK[]<0." + MAX_MAIL_BYTES + ">)\r\n").getBytes(StandardCharsets.US_ASCII)); // ★秘書 FETCH命令を送ります。★大きさ <0.1048576> は「頭から1MBまで」という指定です。添付の大きいメールでも、メモリに全部は載せません。
         out.flush(); // ★秘書 すぐ送ります。
         byte[] message = null; // ★秘書 受け取ったメールを入れる場所です。
         Pattern literal = Pattern.compile("\\{(\\d+)\\}$"); // ★秘書 「{1234}」で終わる行は、次に1234バイトのデータが来るという合図です。
@@ -127,7 +129,11 @@ class Mailbox implements AutoCloseable { // ★秘書 IMAP（メールを読む�
             String line = readLine(); // ★秘書 1行読みます。
             Matcher m = literal.matcher(line); // ★秘書 合図の形かどうか調べます。
             if (m.find()) { // ★秘書 合図なら、
-                message = in.readNBytes(Integer.parseInt(m.group(1))); // ★秘書 書かれたバイト数だけ、ちょうど読みます。これがメール1通分です。
+                int size = Integer.parseInt(m.group(1)); // ★大きさ 届くバイト数です。
+                if (size > MAX_MAIL_BYTES) { // ★大きさ 頼んだ1MBより大きいと言ってきたら（ふつうはありません）、
+                    throw new IOException("メールが大きすぎます（UID " + uid + "、" + size + "バイト）"); // ★大きさ 受け取らずに止めます。
+                } // ★大きさ
+                message = in.readNBytes(size); // ★秘書 書かれたバイト数だけ、ちょうど読みます。これがメール1通分です。
             } else if (line.startsWith(tag + " ")) { // ★秘書 自分の番号の行（結果）なら、
                 if (!line.startsWith(tag + " OK") || message == null) { // ★秘書 OKでないか、メールが来ていなければ、
                     throw new IOException("メールを受け取れませんでした（UID " + uid + "）"); // ★秘書 問題として知らせます。
@@ -279,7 +285,9 @@ class Mailbox implements AutoCloseable { // ★秘書 IMAP（メールを読む�
         String encoding = h.getOrDefault("content-transfer-encoding", "").toLowerCase(Locale.ROOT); // ★秘書 中身の包み方（base64など）です。
         byte[] bytes; // ★秘書 包みをほどいたバイトです。
         if (encoding.contains("base64")) { // ★秘書 base64なら、
-            bytes = Base64.getMimeDecoder().decode(body.replaceAll("[^A-Za-z0-9+/=]", "")); // ★秘書 余計な文字を除いて戻します。
+            String b64 = body.replaceAll("[^A-Za-z0-9+/=]", ""); // ★秘書 余計な文字を除きます。
+            b64 = b64.substring(0, b64.length() - b64.length() % 4); // ★大きさ 1MBで切れて半端になった終わりを捨てます（base64は4文字ずつで1組なので、余りがあると戻せません）。
+            bytes = Base64.getMimeDecoder().decode(b64); // ★秘書 元のバイトに戻します。
         } else if (encoding.contains("quoted-printable")) { // ★秘書 quoted-printableなら、
             bytes = quotedPrintable(body, false); // ★秘書 「=E3」の形を戻します。
         } else { // ★秘書 包んでいなければ、

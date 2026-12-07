@@ -1,4 +1,9 @@
 import com.sun.net.httpserver.HttpServer; // HttpServer（Javaに付属するWebサーバー）を使えるようにします。
+import com.sun.net.httpserver.BasicAuthenticator; // ★窓口 BasicAuthenticator（ブラウザ標準のID・パスワード入力で確かめる係）を使えるようにします。
+import com.sun.net.httpserver.HttpContext; // ★窓口 HttpContext（「/」や「/desk」など、URLごとの受付）を使えるようにします。
+import com.sun.net.httpserver.HttpHandler; // ★窓口 HttpHandler（アクセスが来たときの処理）を使えるようにします。
+import java.net.InetAddress; // ★窓口 InetAddress（「このMacだけ」などの待ち受け先の住所）を使えるようにします。
+import java.security.MessageDigest; // ★窓口 MessageDigest（合言葉を、かかる時間で中身を悟られない比べ方で比べる道具）を使えるようにします。
 import com.sun.net.httpserver.HttpExchange; // ★依頼追跡 HttpExchange（1回分の通信）を、補助メソッドの引数で使えるようにします。
 import java.net.InetSocketAddress; // InetSocketAddress（通信の待ち受け先を表すもの）を使えるようにします。
 import java.net.URLDecoder; // URLDecoder（記号の並びを元の文字に戻す道具）を使えるようにします。
@@ -130,6 +135,13 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
     static Path DB_FILE = Path.of("todos.db"); // ★依頼追跡で変更 SQLiteのデータベースファイルの場所です。ふだんはtodos.dbですが、起動時の引数で変えられるようにfinalを外しました。
     static Connection conn; // ★追加 データベースとつながっている線です。起動時に1本つないで、ずっと使い回します。
 
+    static void ignoreOnlyDuplicateColumn(SQLException e) throws SQLException { // ★エラー 列を足すSQLが断られたとき、理由を見て、想定どおりかを確かめるメソッドです。
+        String message = e.getMessage() == null ? "" : e.getMessage(); // ★エラー 断られた理由の文です（ないときは空にします）。
+        if (!message.contains("duplicate column name")) { // ★エラー 「その列はもうあります（duplicate column name）」以外の理由なら、
+            throw e; // ★エラー 握りつぶさずに投げ直します。起動が止まり、ターミナルに原因が出ます（「起動したのに保存できない」状態を防ぎます）。
+        } // ★エラー 「もう列がある」なら、2回目からの起動ではいつもここに来るので、何もしません。
+    } // ★エラー
+
     static void openDb() throws IOException, SQLException { // ★追加 データベースにつなぎ、表（テーブル）を用意するメソッドです。
         boolean firstTime = !Files.exists(DB_FILE); // ★追加 つなぐ前に、todos.dbがまだ無い（＝初めての起動）かを覚えておきます。
         conn = DriverManager.getConnection("jdbc:sqlite:" + DB_FILE); // ★追加 「jdbc:sqlite:ファイル名」でSQLiteにつなぎます。ファイルが無ければこのとき作られます（中身は消しません）。
@@ -149,13 +161,13 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             try (PreparedStatement ps = conn.prepareStatement("ALTER TABLE todos ADD COLUMN " + column + " TEXT NOT NULL DEFAULT ''")) { // ★済フォルダ 列を足すSQLです。前の版で作ったtodos.dbにも、あとから列を足せます。
                 ps.executeUpdate(); // ★済フォルダ 実行します。
             } catch (SQLException e) { // ★済フォルダ もう列があるときは「重なっています」と断られるので、
-                // ★済フォルダ 何もしません（2回目からの起動ではいつもここに来ます）。
+                ignoreOnlyDuplicateColumn(e); // ★エラー 「もう列がある」ときだけ何もせず、それ以外（ファイルが壊れているなど）は止めて知らせます。
             } // ★済フォルダ
         } // ★済フォルダ
         try (PreparedStatement ps = conn.prepareStatement("ALTER TABLE todos ADD COLUMN pos INTEGER NOT NULL DEFAULT 0")) { // ★並べ替え 手で並べた順番の列を足すSQLです。前からあるtodos.dbにも足せます。はじめは全部0（期限の近い順）です。
             ps.executeUpdate(); // ★並べ替え 実行します。
         } catch (SQLException e) { // ★並べ替え もう列があるときは断られるので、
-            // ★並べ替え 何もしません（2回目からの起動ではいつもここに来ます）。
+            ignoreOnlyDuplicateColumn(e); // ★エラー 「もう列がある」ときだけ何もせず、それ以外は止めて知らせます。
         } // ★並べ替え
         if (firstTime && Files.exists(CSV_FILE)) { // ★追加 初めての起動で、しかもtodos.csvがあるときだけ、
             for (String line : Files.readAllLines(CSV_FILE, StandardCharsets.UTF_8)) { // ★追加 todos.csvをUTF-8で1行ずつ読みます（todos.csvは消しません）。
@@ -1560,16 +1572,63 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
 
     static List<Integer> lastDeletedIds = new ArrayList<>(); // ★済フォルダ 最後に削除した（全部消したときは全部の）番号です。「元に戻す」で使います。
 
+    // ===== ここから 窓口の開き方（このMacだけ／家のWi-Fiにも） =====
+    static final boolean LAN = "1".equals(System.getenv("TODO_LAN")); // ★窓口 起動のときに TODO_LAN=1 を付けると、同じWi-Fiの iPhone からも開けるようにします。ふだんは付けないので、このMacだけです。
+    static final String LAN_KEYCHAIN_SERVICE = "todo-lan"; // ★窓口 iPhoneから開くときの合言葉をしまう、キーチェーンの名前です。
+    static BasicAuthenticator lanAuth = null; // ★窓口 合言葉を確かめる係です。このMacだけのときは要らないので null のままです。
+
+    static String lanPassword() { // ★窓口 キーチェーンから、iPhoneから開くときの合言葉を取り出すメソッドです。
+        try { // ★窓口 キーチェーンがないとき（Mac以外）もあるので試します。
+            Process p = new ProcessBuilder("security", "find-generic-password", "-s", LAN_KEYCHAIN_SERVICE, "-a", "todolist", "-w").start(); // ★窓口 Mac付属のsecurityコマンドで取り出します（-w は合言葉だけを出す指定です）。
+            String out = new String(p.getInputStream().readAllBytes(), StandardCharsets.UTF_8).strip(); // ★窓口 出てきた合言葉を受け取ります。
+            if (p.waitFor() == 0 && !out.isEmpty()) { // ★窓口 うまく出てきたら、
+                return out; // ★窓口 返します。
+            } // ★窓口
+        } catch (IOException e) { // ★窓口 securityコマンドがなければ、
+            // ★窓口 下のテスト用の方法に進みます。
+        } catch (InterruptedException e) { // ★窓口 止められたら、
+            Thread.currentThread().interrupt(); // ★窓口 止められたことを覚えておきます。
+        } // ★窓口
+        return System.getenv("TODO_LAN_PASSWORD_FOR_TEST"); // ★窓口 テスト用：環境変数にあればそれを使います。ふだんは使いません（なければnullです）。
+    } // ★窓口
+
+    static HttpContext route(HttpServer server, String path, HttpHandler handler) { // ★窓口 URLごとの受付を作り、iPhoneからも開くときは合言葉の係を付けるメソッドです。
+        HttpContext context = server.createContext(path, handler); // ★窓口 受付を作ります（前の server.createContext と同じです）。
+        if (lanAuth != null) { // ★窓口 合言葉の係がいれば（TODO_LAN=1 のときだけです）、
+            context.setAuthenticator(lanAuth); // ★窓口 この受付に付けます。合言葉が合わないと 401（入れません）を返します。
+        } // ★窓口
+        return context; // ★窓口 作った受付を返します。
+    } // ★窓口
+    // ===== 窓口の開き方はここまで =====
+
     public static void main(String[] args) throws Exception { // main（実行の入口）です。throws Exceptionは例外（実行中の問題）を呼び出し元に伝える指定です。
         if (args.length > 0) { // ★依頼追跡 起動時に引数（例：java -cp ".:lib/*" App test.db）が付いていたら、
             DB_FILE = Path.of(args[0]); // ★依頼追跡 そのファイルをDBとして使います。付いていなければtodos.dbのままです。
         } // ★依頼追跡
-        HttpServer server = HttpServer.create(new InetSocketAddress(8080), 0); // ポート（通信の窓口）8080で待ち受けるサーバーを用意します。
+        if (LAN) { // ★窓口 iPhoneからも開くときは、
+            String secret = lanPassword(); // ★窓口 キーチェーンから合言葉を取り出します。
+            if (secret == null || secret.isEmpty()) { // ★窓口 合言葉がしまわれていなければ、
+                System.out.println("TODO_LAN=1 で起動するには、先に合言葉をキーチェーンにしまってください："); // ★窓口 合言葉なしで家のWi-Fiに開くのは危ないので、
+                System.out.println("  security add-generic-password -s " + LAN_KEYCHAIN_SERVICE + " -a todolist -w"); // ★窓口 しまい方を出して、
+                return; // ★窓口 起動しません。
+            } // ★窓口
+            byte[] expected = secret.getBytes(StandardCharsets.UTF_8); // ★窓口 正しい合言葉をバイトにしておきます。
+            lanAuth = new BasicAuthenticator("Todolist") { // ★窓口 合言葉を確かめる係を作ります。"Todolist" は入力欄に出る名前です。
+                @Override // ★窓口 BasicAuthenticatorの確かめ方を、ここで決めます。
+                public boolean checkCredentials(String user, String password) { // ★窓口 ブラウザで入れた名前と合言葉が届きます。名前は何でもかまいません。
+                    return MessageDigest.isEqual(expected, password.getBytes(StandardCharsets.UTF_8)); // ★窓口 合言葉が同じかを比べます。普通の equals と違い、どこまで合っていたかが時間で漏れません。
+                } // ★窓口
+            }; // ★窓口
+        } // ★窓口
+        InetSocketAddress listenAt = LAN // ★窓口 待ち受ける住所を決めます。
+                ? new InetSocketAddress(8080) // ★窓口 TODO_LAN=1 なら、このMacのすべての住所（家のWi-Fiも）で待ち受けます。
+                : new InetSocketAddress(InetAddress.getLoopbackAddress(), 8080); // ★窓口 ふだんは 127.0.0.1（このMacだけ）で待ち受けます。同じWi-Fiのほかの人は開けません。
+        HttpServer server = HttpServer.create(listenAt, 0); // ポート（通信の窓口）8080で待ち受けるサーバーを用意します。★窓口 前は「全部の住所」で待ち受けていたのを、上で決めた住所にしました。
         openDb(); // ★変更 起動時にtodos.dbにつなぎます（無ければ作り、初回だけtodos.csvの内容を移します）。
         load(); // ★変更 データベースから全件を読み込みます。
         System.out.println("保存先: " + DB_FILE.toAbsolutePath()); // ★変更 todos.dbの場所（フルパス）をターミナルに1行表示します。
         System.out.println("メールを読むAI: Ollama の " + OLLAMA_MODEL + "（このMacの中だけで動きます）"); // ★画面 画面にはAIの名前を出さないので、どのモデルを使っているかはターミナルに出します。
-        server.createContext("/", exchange -> {
+        route(server, "/", exchange -> {
             
             System.out.println("ハンドラが動いた"); // ← ここに追加。アクセスが来るたびに、ターミナルにこの文字を表示します。
 
@@ -1742,7 +1801,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             exchange.getResponseBody().write(body); // ブラウザに本文のデータを送ります。
             exchange.getResponseBody().close(); // 本文を送り終えたことを伝えます。
         }); // アクセスを受けたときの処理はここまでです。
-        server.createContext("/api/todos", exchange -> { // ★追加 「/api/todos」へのアクセスを受けたときの処理です。「/」より長く一致するので、こちらが選ばれます。
+        route(server, "/api/todos", exchange -> { // ★追加 「/api/todos」へのアクセスを受けたときの処理です。「/」より長く一致するので、こちらが選ばれます。
             if (!exchange.getRequestMethod().equals("GET")) { // ★追加 GET以外（POSTなど）で来たときは、
                 exchange.sendResponseHeaders(405, -1); // ★追加 405（そのやり方は受け付けていません）を返します。本文はなし（-1）です。
                 exchange.close(); // ★追加 この通信を終わらせます。
@@ -1764,7 +1823,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             exchange.getResponseBody().write(body); // ★追加 本文を送ります。
             exchange.getResponseBody().close(); // ★追加 送り終えたことを伝えます。
         }); // ★追加 /api/todosの処理はここまでです。
-        server.createContext("/desk", exchange -> { // ★依頼追跡 「/desk」と「/desk/〜」へのアクセスを受けたときの処理です。
+        route(server, "/desk", exchange -> { // ★依頼追跡 「/desk」と「/desk/〜」へのアクセスを受けたときの処理です。
             String path = exchange.getRequestURI().getPath(); // ★依頼追跡 アクセスされたパスです。
             String method = exchange.getRequestMethod(); // ★依頼追跡 GETかPOSTかです。
             if (method.equals("POST")) { // ★依頼追跡 フォームのボタンが押されたときは、
@@ -1799,7 +1858,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 exchange.close(); // ★依頼追跡 この通信を終わらせます。
             } // ★依頼追跡
         }); // ★依頼追跡 /deskの処理はここまでです。
-        server.createContext("/api/requests", exchange -> { // ★依頼追跡 「/api/requests」へのアクセスを受けたときの処理です。
+        route(server, "/api/requests", exchange -> { // ★依頼追跡 「/api/requests」へのアクセスを受けたときの処理です。
             if (!exchange.getRequestMethod().equals("GET")) { // ★依頼追跡 GET以外は、/api/todosと同じく、
                 exchange.sendResponseHeaders(405, -1); // ★依頼追跡 405を返します。
                 exchange.close(); // ★依頼追跡 この通信を終わらせます。
@@ -1807,7 +1866,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             } // ★依頼追跡
             sendText(exchange, "application/json", requestsJson()); // ★依頼追跡 JSONを、charsetを付けずにapplication/jsonで返します。
         }); // ★依頼追跡 /api/requestsの処理はここまでです。
-        server.createContext("/secretary", exchange -> { // ★秘書 「/secretary」と「/secretary/〜」へのアクセスを受けたときの処理です。
+        route(server, "/secretary", exchange -> { // ★秘書 「/secretary」と「/secretary/〜」へのアクセスを受けたときの処理です。
             String path = exchange.getRequestURI().getPath(); // ★秘書 アクセスされたパスです。
             String method = exchange.getRequestMethod(); // ★秘書 GETかPOSTかです。
             if (path.equals("/secretary/setup") && method.equals("POST")) { // ★メール登録 「登録する」が押されたら、
@@ -1916,6 +1975,11 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             System.out.println("秘書：メールの登録がないので、受信箱は読みません（Secretaryの画面の「メールを登録する」で登録できます）"); // ★メール登録で変更 そう知らせます。
         } // ★秘書
         server.start(); // サーバーを起動して、アクセスを待ち始めます。
-        System.out.println("サーバー起動: http://localhost:8080 （止めるときは Ctrl+C）"); // ターミナル（コマンドを入力する画面）に起動メッセージを表示します。
+        System.out.println("サーバー起動: http://localhost:8080 （止めるときは Ctrl+C）");
+        if (LAN) { // ★窓口 iPhoneからも開くときは、
+            System.out.println("iPhoneからも開けます（同じWi-Fiのとき）: http://" + InetAddress.getLocalHost().getHostName() + ":8080 （合言葉が要ります）"); // ★窓口 iPhoneで開くアドレスを出します。
+        } else { // ★窓口 ふだんは、
+            System.out.println("このMacだけで開けます（iPhoneから開くときは TODO_LAN=1 を付けて起動します）"); // ★窓口 そう知らせます。
+        } // ★窓口 // ターミナル（コマンドを入力する画面）に起動メッセージを表示します。
     } // mainはここまでです。サーバーは待ち受けを続けます。
 } // Appクラスはここまでです。
