@@ -255,17 +255,40 @@ java -cp ".:lib/*" App test.db
 - Ollama が止まっているときは、メールを「読んだ」ことにしません。次の回にもう一度読みます。
 
 ## 設定のしかた（最初の1回だけ）
+画面から登録できます。ターミナルもファイルの書き換えも要りません。
+
 1. Google アカウントで **2段階認証** をオンにします（オンなら不要です）。
-2. https://myaccount.google.com/apppasswords を開き、名前を「Todo秘書」にしてアプリパスワードを作ります。16文字が表示されます。
-3. ターミナルで次を打ち、聞かれたらアプリパスワードを貼って Enter を押します（画面には出ません。2回聞かれたら2回とも貼ります）。
-   ```
-   security add-generic-password -s todo-secretary -a 自分のGmailアドレス -w
-   ```
-4. プロジェクト直下で設定ファイルを作り、`gmail.address` を自分のアドレスに書き換えます。
-   ```
-   cp secretary.properties.example secretary.properties
-   ```
-5. アプリを起動し直します。ターミナルに「秘書：30分ごとに受信箱を読みます」と出れば準備完了です。
+2. https://myaccount.google.com/apppasswords を開き、名前を「Todo秘書」にしてアプリパスワードを作ります。16文字が **一度だけ** 表示されるので、コピーします。
+3. アプリの **Secretary** の画面（タブレットでは右の欄）で「**メールを登録する**」を押し、Gmail のアドレスと、コピーした16文字を貼って「**登録する**」を押します（空白が入っていてもかまいません）。
+4. 「動作中」になれば準備完了です。起動し直さなくても、1分後から30分ごとに受信箱を読みます。
+
+- アプリパスワードは、Java が Mac 付属の `security` コマンドで **キーチェーン**（名前：`todo-secretary`）にしまいます。コマンドの引数には載せず、入力から渡すので、ほかのアプリからは見えません。しまったあと、取り出して同じものか確かめます。
+- アドレスは `secretary.properties` に書き込みます（.gitignore に入っているので GitHub には上がりません）。何分ごとに読むかなどは、このファイルで変えられます（見本は `secretary.properties.example`）。
+- 「**登録を消す**」を押すと、受信箱を読むのをやめ、キーチェーンのアプリパスワードと `secretary.properties` を消します。アプリパスワードそのものを無効にするには、Google のページでも消してください。
+
+### 貼り付けだけのMac（訓練校のMac）
+パスワードを置かないMacでは、起動のときに `TODO_PASTE_ONLY=1` を付けます。登録ボタンが出なくなり、受信箱も読みません（`secretary.properties` があっても読みません）。
+```
+TODO_PASTE_ONLY=1 TODO_AI_MODEL=qwen3.5:4b java -cp ".:lib/*" App
+```
+
+### ターミナルで設定するとき（前のやり方）
+```
+security add-generic-password -s todo-secretary -a 自分のGmailアドレス -w
+cp secretary.properties.example secretary.properties   # gmail.address を書き換える
+```
+
+## テスト結果（メール登録・偽の security コマンドで確認）
+確かめた日：2026-12-07
+
+| No. | 確かめたこと | 結果 |
+|---|---|---|
+| 1 | 設定がないとき「未設定」と「メールを登録する」が出る | ○ |
+| 2 | アプリパスワードが16文字でないと、理由が出て登録しない。アドレスは欄に残る | ○ |
+| 3 | 「abcd efgh ijkl mnop」で登録すると、空白を取ってキーチェーンにしまい、secretary.properties ができ、起動し直さずに「動作中」になる | ○ |
+| 4 | アプリパスワードは、画面にもターミナルにも出ない | ○ |
+| 5 | 「登録を消す」で、キーチェーンの中身と secretary.properties が消え、「未設定」に戻る | ○ |
+| 6 | TODO_PASTE_ONLY=1 で起動すると「貼り付けだけ」になり、登録ボタンが出ず、送っても登録しない | ○ |
 
 ## テスト結果（偽のメールサーバーと偽の Ollama で確認）
 確かめた日：2026-12-06

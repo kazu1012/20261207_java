@@ -855,8 +855,84 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
     } // ★秘書
 
     static boolean mailConfigured() { // ★秘書 受信箱を読む設定（メールアドレス）があるかどうかを返すメソッドです。
-        return !config("gmail.address", "").isEmpty(); // ★秘書 アドレスが書いてあればtrueです。
+        return !PASTE_ONLY && !config("gmail.address", "").isEmpty(); // ★秘書 アドレスが書いてあればtrueです。★メール登録 貼り付けだけのMacでは、いつもfalseです。
     } // ★秘書
+
+    // ===== ここから メール登録（画面でアドレスとアプリパスワードを入れて、受信箱を読めるようにする） =====
+    static final boolean PASTE_ONLY = "1".equals(System.getenv("TODO_PASTE_ONLY")); // ★メール登録 起動のときに TODO_PASTE_ONLY=1 を付けると、「貼り付けだけ」のMacになります。訓練校のMac用です。登録ボタンを出さず、受信箱も読みません。
+    static String setupMessage = ""; // ★メール登録 登録の結果（うまくいかなかった理由など）を、画面に出すために覚えておく場所です。
+    static String setupAddress = ""; // ★メール登録 登録がうまくいかなかったとき、入れたアドレスを欄に残しておく場所です（パスワードは残しません）。
+    static java.util.concurrent.ScheduledFuture<?> mailSchedule; // ★メール登録 受信箱を決まった間隔で読む予定です。登録を消したときに止めるために覚えておきます。
+
+    static void startMailSchedule() { // ★メール登録 受信箱を決まった間隔で読む予定を立てるメソッドです。起動のときと、画面で登録したときに使います。
+        if (mailSchedule != null) { // ★メール登録 前の予定があれば、
+            mailSchedule.cancel(false); // ★メール登録 止めてから立て直します（2つ重ならないようにします）。
+        } // ★メール登録
+        int minutes = Integer.parseInt(config("check.minutes", "30")); // ★秘書 何分ごとに読むかです。
+        mailSchedule = mailJob.scheduleWithFixedDelay(App::checkMailbox, 1, minutes, TimeUnit.MINUTES); // ★秘書 1分後から、minutes分ごとに受信箱を読みます。前の回が終わってから数えるので、重なりません。
+        nextRunAt = hhmm(LocalDateTime.now().plusMinutes(1)); // ★画面 最初に読む時刻（1分後）を覚えます。
+        System.out.println("秘書：" + minutes + "分ごとに受信箱を読みます"); // ★秘書 ターミナルに知らせます。
+    } // ★メール登録
+
+    static boolean runSecurity(String stdin, String... args) { // ★メール登録 Mac付属の security コマンド（キーチェーンを扱う道具）を動かし、うまくいったかを返すメソッドです。
+        try { // ★メール登録 Mac以外では security がないので試します。
+            Process p = new ProcessBuilder(args).redirectErrorStream(true).start(); // ★メール登録 コマンドを動かします。
+            if (stdin != null) { // ★メール登録 渡す文があれば、
+                p.getOutputStream().write(stdin.getBytes(StandardCharsets.UTF_8)); // ★メール登録 コマンドの入力に書き込みます（コマンドの引数に載せないので、ほかのアプリから見えません）。
+            } // ★メール登録
+            p.getOutputStream().close(); // ★メール登録 入力はここまで、と伝えます。
+            p.getInputStream().readAllBytes(); // ★メール登録 出てきた文は読み捨てます（パスワードを画面にもログにも出さないためです）。
+            return p.waitFor() == 0; // ★メール登録 0ならうまくいきました。
+        } catch (IOException e) { // ★メール登録 security がなければ、
+            return false; // ★メール登録 うまくいかなかったことにします。
+        } catch (InterruptedException e) { // ★メール登録 止められたら、
+            Thread.currentThread().interrupt(); // ★メール登録 止められたことを覚えて、
+            return false; // ★メール登録 うまくいかなかったことにします。
+        } // ★メール登録
+    } // ★メール登録
+
+    static boolean saveToKeychain(String address, String password) { // ★メール登録 アプリパスワードをキーチェーンにしまい、ちゃんと入ったかを確かめるメソッドです。
+        runSecurity("add-generic-password -U -s " + KEYCHAIN_SERVICE + " -a " + address + " -w " + password + "\n", "security", "-i"); // ★メール登録 security を対話の形（-i）で動かし、しまう命令を入力から渡します。-Uは「前のものがあれば上書き」です。
+        return password.equals(imapPassword(address)); // ★メール登録 取り出してみて、同じものが出てくれば成功です。
+    } // ★メール登録
+
+    static void writeSecretaryConfig(String address) throws IOException { // ★メール登録 secretary.properties にアドレスを書き込むメソッドです。なければ見本から作ります。
+        List<String> lines = new ArrayList<>(); // ★メール登録 書き込む行です。
+        if (Files.exists(SECRETARY_CONFIG)) { // ★メール登録 もう設定ファイルがあれば、
+            lines.addAll(Files.readAllLines(SECRETARY_CONFIG, StandardCharsets.UTF_8)); // ★メール登録 今の中身を読んで、ほかの設定（何分ごと、など）はそのまま残します。
+        } else { // ★メール登録 なければ、
+            lines.addAll(List.of("# 秘書の設定ファイルです。画面の「メールを登録する」で作りました。", "# GitHubには上げません（.gitignoreに入っています）。パスワードはここではなく、Macのキーチェーンにしまっています。", "", "# 読みに行くGmailのアドレス", "gmail.address=", "", "# 何分ごとに受信箱を読むか", "check.minutes=30", "", "# 何日前のメールまで見るか", "lookback.days=2", "", "# 1回に新しく読むメールの数の上限（1通に十数秒かかります）", "max.per.run=10")); // ★メール登録 見本（secretary.properties.example）と同じ中身で作ります。
+        } // ★メール登録
+        boolean found = false; // ★メール登録 アドレスの行があったかどうかです。
+        for (int i = 0; i < lines.size(); i++) { // ★メール登録 1行ずつ見て、
+            if (lines.get(i).strip().startsWith("gmail.address")) { // ★メール登録 アドレスの行なら、
+                lines.set(i, "gmail.address=" + address); // ★メール登録 新しいアドレスに書き換えます。
+                found = true; // ★メール登録 あった印を付けます。
+            } // ★メール登録
+        } // ★メール登録
+        if (!found) { // ★メール登録 アドレスの行がなければ、
+            lines.add("gmail.address=" + address); // ★メール登録 最後に足します。
+        } // ★メール登録
+        Files.write(SECRETARY_CONFIG, lines, StandardCharsets.UTF_8); // ★メール登録 ファイルに書き込みます。
+        secretaryConfig.clear(); // ★メール登録 覚えていた設定をいったん空にして、
+        loadSecretaryConfig(); // ★メール登録 書き込んだファイルを読み直します。
+    } // ★メール登録
+
+    static String setupForm(String back) { // ★メール登録 「メールを登録する」ボタンと、押すと開く登録の欄を作るメソッドです。
+        String html = "<details class='setup'" + (setupMessage.isEmpty() ? "" : " open") + "><summary class='btn wide'>メールを登録する</summary>"; // ★メール登録 押すと開く部品です。うまくいかなかったときは開いたままにします。
+        html += "<form method='post' action='/secretary/setup'><input type='hidden' name='back' value='" + back + "'>"; // ★メール登録 登録のフォームです。
+        if (!setupMessage.isEmpty()) { // ★メール登録 前の登録がうまくいかなかったら、
+            html += "<p class='msg'>" + escapeHtml(setupMessage) + "</p>"; // ★メール登録 その理由を出します。
+            setupMessage = ""; // ★メール登録 一度出したら消します（読み込み直したときに、古い理由が残らないようにします）。
+        } // ★メール登録
+        html += "<label class='field'>Gmailのアドレス<input type='email' name='address' value='" + escapeHtml(setupAddress) + "' placeholder='you@gmail.com' autocomplete='email' required></label>"; // ★メール登録 アドレスの欄です。
+        html += "<label class='field'>アプリパスワード（16文字）<input type='password' name='password' autocomplete='off' required></label>"; // ★メール登録 アプリパスワードの欄です。入れた文字は●で隠れます。
+        html += "<small class='hint'>Googleの<a href='https://myaccount.google.com/apppasswords' target='_blank' rel='noopener'>アプリパスワードのページ</a>で作り、表示された16文字をそのまま貼ります（空白があってもかまいません）。</small>"; // ★メール登録 作り方の案内です。
+        html += "<p class='safe'>パスワードは、このMacのキーチェーンにだけしまいます。ファイルにも画面にも残しません。</p>"; // ★メール登録 安全の約束を一言だけ出します。
+        html += "<p class='acts'><button class='btn'>登録する</button></p></form></details>"; // ★メール登録 登録するボタンです。
+        return html; // ★メール登録 返します。
+    } // ★メール登録
+    // ===== メール登録はここまで =====
 
     static String imapPassword(String address) { // ★秘書 Macのキーチェーンから、アプリパスワードを取り出すメソッドです。パスワードはファイルにもログにも書きません。
         try { // ★秘書 キーチェーンがないとき（Mac以外）もあるので試します。
@@ -924,6 +1000,9 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
     } // ★秘書
 
     static void checkMailbox() { // ★秘書 受信箱を読んで、期限のあるやることをTodoに書き込むメソッドです。受信箱を読む係が実行します。
+        if (!mailConfigured()) { // ★メール登録 登録を消したあとや、貼り付けだけのMacなら、
+            return; // ★メール登録 何もしません。
+        } // ★メール登録
         try { // ★秘書 ここで問題が起きても、次の回が止まらないように、全部を試します。
             String address = config("gmail.address", ""); // ★秘書 Gmailのアドレスです。
             String password = imapPassword(address); // ★秘書 キーチェーンからアプリパスワードを出します。
@@ -1109,6 +1188,18 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         details summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
         textarea{width:100%;border:1px solid #DAD5CB;border-radius:10px;padding:8px 10px;font-size:14px}
         label.small{font-size:13px;color:var(--muted)}
+        .setup{margin-top:12px}
+        .setup summary{list-style:none;display:flex;align-items:center;justify-content:center}
+        .setup summary::-webkit-details-marker{display:none}
+        .setup[open] summary{background:#fff;color:var(--muted);border:1px solid #DAD5CB}
+        .setup form{display:grid;gap:10px;margin-top:12px}
+        .field{display:grid;gap:4px;font-size:13px;color:var(--muted)}
+        .field input{min-height:44px;border:1px solid #DAD5CB;border-radius:10px;padding:0 10px;background:#fff;font-size:16px;color:var(--ink,#24272F)}
+        .hint{font-size:11px;line-height:1.5;color:var(--muted)}.hint a{color:var(--blue)}
+        .safe{margin:0;font-size:11px;line-height:1.5;color:#7C2F1B;background:#FDF4F0;border-radius:8px;padding:6px 8px}
+        .setup .acts{margin:0;text-align:right}
+        .forget{text-align:right;margin:4px 0 0}.forget button{background:none;border:0;color:var(--muted);font-size:12px;min-height:36px;padding:0 10px;border-radius:999px;cursor:pointer}
+        .forget button:hover{color:#9C3B22;background:#FDF4F0}
         .msg{background:#FDF4F0;border:1px solid #E9C2B3;border-radius:10px;padding:8px 12px;font-size:13px}
         pre{white-space:pre-wrap;background:#F6F4EF;padding:8px;border-radius:8px;font-size:12px}
         .privacy{font-size:11px;line-height:1.5;color:var(--muted);margin:4px 4px 0}
@@ -1342,15 +1433,20 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         boolean on = mailConfigured(); // ★画面 受信箱を読む設定があるかどうかです。
         String html = "<section class='card'><div class='sec-head'><span class='icon' style='color:#B5432B'>" + ICON_MAIL + "</span><div>"; // ★画面 1枚目のカードの始まりです。
         html += aside ? "<h2 style='margin:0;font-family:\"Zen Maru Gothic\",sans-serif;font-size:20px;color:#1E3A5F'>Secretary</h2>" : "<b>受信箱を見張っています</b>"; // ★画面 右の欄では「Secretary」を見出しにします。
-        html += "<small>" + (on ? "受信箱を" + config("check.minutes", "30") + "分ごとに読みます・宣伝とSNSは読みません" : "受信箱を読む設定がありません") + "</small></div>"; // ★画面 いつ・どこを読むかです。
-        html += "<span class='badge " + (on ? "on'>動作中" : "off'>未設定") + "</span></div>"; // ★画面 動いているかどうかの札です。
+        html += "<small>" + (on ? escapeHtml(config("gmail.address", "")) + " を" + config("check.minutes", "30") + "分ごとに読みます・宣伝とSNSは読みません" : PASTE_ONLY ? "このMacでは受信箱を読みません" : "受信箱を読む設定がありません") + "</small></div>"; // ★画面 いつ・どこを読むかです。★メール登録 どのアドレスを読むかも出します。
+        html += "<span class='badge " + (on ? "on'>動作中" : PASTE_ONLY ? "off'>貼り付けだけ" : "off'>未設定") + "</span></div>"; // ★画面 動いているかどうかの札です。
         html += "<div class='stats'><div><small>前回</small><b>" + (lastRunAt.isEmpty() ? "－" : lastRunAt) + "</b></div><div><small>読んだメール</small><b>" + lastRunRead + "通</b></div><div class='w'><small>書き込み</small><b>" + lastRunWritten + "件</b></div></div>"; // ★画面 前回の時刻・読んだ数・書き込んだ数です。
         if (on) { // ★画面 設定があれば、
             html += "<form method='post' action='/secretary/check'><input type='hidden' name='back' value='" + back + "'><button class='btn wide'>今すぐ受信箱を読む</button></form>"; // ★画面 待たずに読んでもらうボタンです。
             String next = nextRunAt.isEmpty() ? "" : "次は " + nextRunAt + " に読みます"; // ★画面 次に読む時刻の文です。
             html += "<p class='status'>" + escapeHtml(mailStatus.isEmpty() ? next : mailStatus + (next.isEmpty() ? "" : "（" + next + "）")) + "</p>"; // ★画面 いまの様子と、次に読む時刻です。
+            html += "<form class='forget' method='post' action='/secretary/forget' onsubmit=\"return confirm('メールの登録を消します。このMacのキーチェーンからアプリパスワードも消します。よろしいですか')\"><input type='hidden' name='back' value='" + back + "'><button>登録を消す</button></form>"; // ★メール登録 登録を消すボタンです。押すと一度だけ確かめます。
         } else { // ★画面 設定がなければ、
-            html += "<p class='status'>README の「受信箱から自分で拾う」を見て、secretary.properties を作ってください</p>"; // ★画面 設定の仕方の場所を伝えます。
+            if (PASTE_ONLY) { // ★メール登録 貼り付けだけのMacなら、
+                html += "<p class='status'>このMacでは、下の欄にメールを貼って読んでもらう形だけを使います</p>"; // ★メール登録 登録ボタンは出さず、そう伝えます。
+            } else { // ★メール登録 そうでなければ、
+                html += setupForm(back); // ★メール登録で変更 「メールを登録する」ボタンと登録の欄を出します（前は README を見てファイルを作ってもらっていました）。
+            } // ★メール登録
         } // ★画面
         html += "</section><section class='card'><h2>日報（読んだメール）</h2><ul class='log'>"; // ★画面 2枚目のカード（日報）の始まりです。
         List<String[]> seen = loadSeen(); // ★画面 秘書が最近読んだメールです。
@@ -1649,7 +1745,46 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         server.createContext("/secretary", exchange -> { // ★秘書 「/secretary」と「/secretary/〜」へのアクセスを受けたときの処理です。
             String path = exchange.getRequestURI().getPath(); // ★秘書 アクセスされたパスです。
             String method = exchange.getRequestMethod(); // ★秘書 GETかPOSTかです。
-            if (path.equals("/secretary/ask") && method.equals("POST")) { // ★秘書 「秘書に頼む」が押されたら、
+            if (path.equals("/secretary/setup") && method.equals("POST")) { // ★メール登録 「登録する」が押されたら、
+                String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★メール登録 送られてきた中身を読みます。
+                String back = "/".equals(formValue(form, "back")) ? "/" : "/secretary"; // ★メール登録 押した画面に戻るためです。
+                String address = formValue(form, "address").strip(); // ★メール登録 入れたアドレスです。
+                String password = formValue(form, "password").replaceAll("[\\s　]", ""); // ★メール登録 入れたアプリパスワードです。Googleは4文字ずつ空白で区切って見せるので、空白を全部取ります。
+                setupAddress = address; // ★メール登録 うまくいかなかったときのために、アドレスだけ覚えておきます。
+                setupMessage = ""; // ★メール登録 前の結果を消しておきます。
+                if (PASTE_ONLY) { // ★メール登録 貼り付けだけのMacなら、
+                    setupMessage = "このMacでは登録できません（貼り付けだけで動いています）"; // ★メール登録 登録しません。
+                } else if (!address.matches("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")) { // ★メール登録 アドレスの形でなければ、
+                    setupMessage = "アドレスの形が正しくありません。例：you@gmail.com"; // ★メール登録 そう伝えます。
+                } else if (!password.matches("[A-Za-z0-9]{16}")) { // ★メール登録 16文字の英字（と数字）でなければ、
+                    setupMessage = "アプリパスワードは16文字です。Googleのページに出た16文字を、そのまま貼ってください"; // ★メール登録 そう伝えます。
+                } else if (!saveToKeychain(address, password)) { // ★メール登録 キーチェーンにしまえなかったら、
+                    setupMessage = "キーチェーンにしまえませんでした。もう一度試してください"; // ★メール登録 そう伝えます。
+                } else { // ★メール登録 うまくしまえたら、
+                    writeSecretaryConfig(address); // ★メール登録 secretary.properties にアドレスを書き込み、
+                    setupAddress = ""; // ★メール登録 覚えていたアドレスは要らないので消し、
+                    mailStatus = "登録しました。1分後に受信箱を読みに行きます"; // ★メール登録 画面にそう出し、
+                    startMailSchedule(); // ★メール登録 起動し直さなくても、受信箱を読む予定を立てます。
+                } // ★メール登録
+                password = ""; // ★メール登録 パスワードは、これ以上どこにも持っておきません。
+                redirect(exchange, back); // ★メール登録 押した画面に戻ります。
+            } else if (path.equals("/secretary/forget") && method.equals("POST")) { // ★メール登録 「登録を消す」が押されたら、
+                String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★メール登録 送られてきた中身を読みます。
+                String address = config("gmail.address", ""); // ★メール登録 登録しているアドレスです。
+                if (mailSchedule != null) { // ★メール登録 受信箱を読む予定があれば、
+                    mailSchedule.cancel(false); // ★メール登録 止めます。
+                    mailSchedule = null; // ★メール登録 予定なしにします。
+                } // ★メール登録
+                if (!address.isEmpty()) { // ★メール登録 アドレスがあれば、
+                    runSecurity(null, "security", "delete-generic-password", "-s", KEYCHAIN_SERVICE, "-a", address); // ★メール登録 キーチェーンからアプリパスワードを消します。
+                } // ★メール登録
+                Files.deleteIfExists(SECRETARY_CONFIG); // ★メール登録 secretary.properties も消します。
+                secretaryConfig.clear(); // ★メール登録 覚えていた設定も空にします。
+                nextRunAt = ""; // ★メール登録 次に読む時刻も消します。
+                mailStatus = ""; // ★メール登録 様子の文も消します。
+                setupMessage = ""; // ★メール登録 登録の結果の文も消します。
+                redirect(exchange, "/".equals(formValue(form, "back")) ? "/" : "/secretary"); // ★メール登録 押した画面に戻ります。
+            } else if (path.equals("/secretary/ask") && method.equals("POST")) { // ★秘書 「秘書に頼む」が押されたら、
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★秘書 送られてきた中身を全部読みます。
                 String mail = formValue(form, "mail").strip(); // ★秘書 貼られたメールです。前後の空白は取ります。
                 String received = formValue(form, "received").strip(); // ★秘書 受信日です。
@@ -1698,18 +1833,19 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             } // ★秘書
         }); // ★秘書 /secretaryの処理はここまでです。
         server.setExecutor(web); // ★秘書 画面の処理を、画面の係（1人）にまかせます。
-        loadSecretaryConfig(); // ★秘書 秘書の設定ファイルを読みます。
+        if (!PASTE_ONLY) { // ★メール登録 貼り付けだけのMacでなければ、
+            loadSecretaryConfig(); // ★秘書 秘書の設定ファイルを読みます。
+        } // ★メール登録
         List<String[]> seenBefore = loadSeen(); // ★画面 前に読んだメールの記録です。
         if (!seenBefore.isEmpty() && seenBefore.get(0)[0].length() >= 16) { // ★画面 記録があれば、
             lastRunAt = seenBefore.get(0)[0].substring(11, 16); // ★画面 いちばん新しい記録の時刻を「前回」にします（アプリを起動し直しても「－」にならないようにするためです）。
         } // ★画面
-        if (mailConfigured()) { // ★秘書 設定があれば、
-            int minutes = Integer.parseInt(config("check.minutes", "30")); // ★秘書 何分ごとに読むかです。
-            mailJob.scheduleWithFixedDelay(App::checkMailbox, 1, minutes, TimeUnit.MINUTES); // ★秘書 起動の1分後から、minutes分ごとに受信箱を読みます。前の回が終わってから数えるので、重なりません。
-            nextRunAt = hhmm(LocalDateTime.now().plusMinutes(1)); // ★画面 最初に読む時刻（1分後）を覚えます。
-            System.out.println("秘書：" + minutes + "分ごとに受信箱を読みます"); // ★秘書 ターミナルに知らせます。
+        if (PASTE_ONLY) { // ★メール登録 貼り付けだけのMacなら、
+            System.out.println("秘書：貼り付けだけで動きます（TODO_PASTE_ONLY=1）。受信箱は読みません"); // ★メール登録 そう知らせます。
+        } else if (mailConfigured()) { // ★秘書 設定があれば、
+            startMailSchedule(); // ★メール登録 受信箱を読む予定を立てます（画面で登録したときも、同じメソッドを使います）。
         } else { // ★秘書 設定がなければ、
-            System.out.println("秘書：secretary.properties がないので、受信箱は読みません"); // ★秘書 そう知らせます。
+            System.out.println("秘書：メールの登録がないので、受信箱は読みません（Secretaryの画面の「メールを登録する」で登録できます）"); // ★メール登録で変更 そう知らせます。
         } // ★秘書
         server.start(); // サーバーを起動して、アクセスを待ち始めます。
         System.out.println("サーバー起動: http://localhost:8080 （止めるときは Ctrl+C）"); // ターミナル（コマンドを入力する画面）に起動メッセージを表示します。
