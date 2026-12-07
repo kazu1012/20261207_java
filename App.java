@@ -1132,19 +1132,22 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         :root{--ink:#24272F;--navy:#1E3A5F;--muted:#5F6470;--blue:#2B5B8C;--blue-soft:#EAF0F7;--paper:#FFFEFC;--rule:#EEEAE2;--mail:#9C3B22;--mail-soft:#FAEAE3;--urgent:#B5432B}
         *{box-sizing:border-box}
         html{background:#F0ECE4}
-        body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.6 'Noto Sans JP','Hiragino Sans',sans-serif;background:linear-gradient(160deg,#F7F5F0,#F0ECE4) fixed}
+        body{margin:0;min-height:100vh;color:var(--ink);font:15px/1.35 'Noto Sans JP','Hiragino Sans',sans-serif;background:linear-gradient(160deg,#F7F5F0,#F0ECE4) fixed}
         a{color:var(--blue)}
         button,input,textarea{font:inherit;color:inherit}
         h2{font-size:15px;margin:0 0 6px}
         /* ---- スマホ（基本の形） ---- */
-        .topbar{display:none}
+        .topbar{display:block;padding:16px 16px 0}
+        .brand{font-family:'Zen Maru Gothic',sans-serif;font-size:20px;font-weight:700;color:var(--navy)}
+        .brand span{display:block;margin-top:2px;font-family:'Noto Sans JP',sans-serif;font-size:12px;font-weight:400;color:var(--muted)}
+        .seg{display:none}
         .wrap{padding:18px 12px 100px}
         .aside{display:none}
         /* ノート（リングの穴と、赤い余白線） */
         .note{position:relative;background:var(--paper);border-radius:18px;box-shadow:0 8px 24px rgba(31,42,68,.10);padding:30px 16px 18px 30px}
         .note::before{content:'';position:absolute;top:-9px;left:22px;right:22px;height:18px;background:radial-gradient(circle at 9px 9px,#F7F5F0 0 4px,#AEB9C8 5px 7px,transparent 8px) 0 0/34px 18px space no-repeat}
         .note::after{content:'';position:absolute;top:0;bottom:0;left:18px;width:2px;background:#E2AFA3}
-        .head{display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-bottom:12px}
+        .head{display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-bottom:12px}
         .date{font-size:12px;color:var(--muted)}
         .title{font-family:'Zen Maru Gothic',sans-serif;font-size:26px;font-weight:700;color:var(--navy);margin:2px 0 0}
         .pill{font-size:12px;font-weight:700;color:var(--blue);background:var(--blue-soft);border-radius:999px;padding:5px 10px;white-space:nowrap}
@@ -1183,7 +1186,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .btn.line{background:#fff;color:var(--blue);border:1px solid #B9C9EA;border-radius:10px;min-height:44px}
         /* 一覧の1行 */
         .list{list-style:none;margin:0;padding:0}
-        .item{display:flex;align-items:flex-start;gap:12px;padding:12px 0;border-bottom:1px solid var(--rule)}
+        .item{display:flex;align-items:flex-start;gap:12px;padding:10px 0;border-bottom:1px solid var(--rule)}
         .check{flex:none;width:44px;height:44px;margin:-10px 0 -10px -10px;display:grid;place-items:center;text-decoration:none}
         .check span{width:24px;height:24px;border:2px solid #AEB9C8;border-radius:6px;background:#fff;display:grid;place-items:center}
         .done .check span{background:var(--blue);border-color:var(--blue)}
@@ -1275,7 +1278,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         @media (min-width:900px){
           .topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;max-width:1240px;margin:0 auto;padding:20px 28px 0}
           .brand{font-family:'Zen Maru Gothic',sans-serif;font-size:22px;font-weight:700;color:var(--navy)}
-          .brand span{margin-left:12px;font-family:'Noto Sans JP',sans-serif;font-size:13px;font-weight:400;color:var(--muted)}
+          .brand span{display:inline;margin:0 0 0 14px;font-family:'Noto Sans JP',sans-serif;font-size:13px;font-weight:400;color:var(--muted)}
           .seg{display:flex;gap:4px;background:rgba(255,255,255,.7);border-radius:999px;padding:4px}
           .seg a{display:flex;align-items:center;min-height:40px;padding:0 18px;border-radius:999px;text-decoration:none;color:var(--navy);font-size:14px}
           .seg a[aria-current]{background:var(--blue);color:#fff;font-weight:700}
@@ -1359,8 +1362,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         html += "<meta name='viewport' content='width=device-width, initial-scale=1, viewport-fit=cover'><title>" + escapeHtml(title) + "</title>"; // ★画面 スマホの幅に合わせる設定と、タブの題名です。
         html += "<link rel='stylesheet' href='https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;700&family=Zen+Maru+Gothic:wght@500;700&display=swap'>"; // ★画面 文字の形（Noto Sans JPと、丸みのあるZen Maru Gothic）を読み込みます。
         html += "<style>" + CSS + "</style></head><body>"; // ★画面 見た目の決まりを入れて、中身を始めます。
-        String date = LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日（E）", Locale.JAPANESE)); // ★画面 今日の日付を「12月6日（日）」の形にします。
-        html += "<header class='topbar'><div class='brand'>わたしのTodo<span>" + date + "</span></div><nav class='seg' aria-label='画面の切り替え'>"; // ★画面 タブレットで見える上の帯です。
+        html += "<header class='topbar'><div class='brand'>Todolist<span>— Action today, not tomorrow. —</span></div><nav class='seg' aria-label='画面の切り替え'>"; // ★画面で変更 上の帯の名前を「Todolist — Action today, not tomorrow. —」にしました（前は「わたしのTodo」と今日の日付）。スマホでも、名前だけは見えるようにしています。
         html += navLink("/", "Todo", tab.equals("todo")) + navLink("/secretary", "Secretary", tab.equals("secretary")) + navLink("/desk", "依頼の追跡", tab.equals("desk")); // ★画面 3つの画面へのリンクです。
         html += "</nav></header><div class='wrap'><div class='main'>" + main + "</div>"; // ★画面 帯を閉じて、左（スマホでは全部）の中身を入れます。
         if (!aside.isEmpty()) { // ★画面 右の欄の中身があれば、
@@ -1448,8 +1450,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         sweepSeen(); // ★記録の掃除 読んだメールの記録も、30日たったものを消します。
         List<Todo> active = activeTodos(); // ★画面 まだ終わっていないものです。
         List<Todo> done = recentDone(); // ★画面 新しい完了5件です。
-        String date = LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日（E）", Locale.JAPANESE)); // ★画面 今日の日付です。
-        String html = "<main class='note'><div class='head'><div><div class='date'>" + date + "</div><h1 class='title'>わたしのTodo</h1></div>"; // ★画面 ノートと見出しの始まりです。
+        String html = "<main class='note'><div class='head'>"; // ★画面で変更 ノートの始まりです。ノートの中の日付と「わたしのTodo」は消しました（名前は上の帯に出ます）。
         html += "<span class='pill'>" + (active.size() + done.size()) + "件中" + done.size() + "件 完了</span></div>"; // ★画面 「N件中M件 完了」です。一覧に見えている分だけを数えます（済フォルダの分は数えません）。
         if (lastRunWritten > 0 && !bannerDismissed) { // ★画面 最後に受信箱を読んだとき書き込んだものがあり、まだ閉じていなければ、
             html += "<div class='banner'>" + ICON_MAIL.replace("currentColor", "#B5432B") + "<div><b>メールから" + lastRunWritten + "件書き込みました</b><br>" + lastRunAt + " に受信箱を読みました</div><a href='/dismiss'>閉じる</a></div>"; // ★画面 朱色のお知らせを出します。「閉じる」で消せます。
@@ -1731,7 +1732,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 redirect(exchange, "/"); // ★済フォルダで変更 一覧に戻ります（お知らせは出しません）。
                 return; // ★済フォルダ ここで抜けます。
             } else if (path.equals("/")) { // パスが「/」（トップページ）のときです。この行は元のままです。
-                message = layout("わたしのTodo", "todo", todoMain(exchange.getRequestURI().getQuery()), secretaryCards(true, "/")); // ★画面で作り直し 左にTodoのノート、右（タブレットだけ）にSecretaryを並べた画面を組み立てます。
+                message = layout("Todolist", "todo", todoMain(exchange.getRequestURI().getQuery()), secretaryCards(true, "/")); // ★画面で作り直し 左にTodoのノート、右（タブレットだけ）にSecretaryを並べた画面を組み立てます。
                 exchange.getResponseHeaders().set("Content-Type", "text/html; charset=UTF-8"); // 「/」のときだけ、HTMLとしてUTF-8で返すと伝えます（上で決めたtext/plainを上書きします）。この行は元のままです。
             } else { // どのパスにも当てはまらなかったときの受け皿です。
                 message = "ページが見つかりません";
