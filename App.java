@@ -1461,7 +1461,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             html += "</ul>"; // ★画面 一覧を閉じます。
         } // ★画面
         List<Todo> folder = folderTodos(); // ★済フォルダ 済フォルダの中身です。
-        html += "<details class='folder' id='folder'" + ("folder=open".equals(query) ? " open" : "") + "><summary>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder.size() + "件</span></b><small>完了の6件目より古いものと、削除したものが入っています。30日たつと完全に消えます</small></div></summary>"; // ★済フォルダ 見出しです。押すと中身が開き、もう一度押すと閉じます。
+        html += "<details class='folder' id='folder'" + ("folder=open".equals(query) ? " open" : "") + "><summary>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder.size() + "件</span></b><small>削除したものが入っています。30日たつと完全に消えます</small></div></summary>"; // ★済フォルダ 見出しです。押すと中身が開き、もう一度押すと閉じます。
         if (!folder.isEmpty()) { // ★済フォルダ 中身があれば、
             html += "<form method='post' action='/purge' onsubmit=\"var n=this.querySelectorAll('input[name=id]:checked').length;return n>0&&confirm('選んだ'+n+'件を完全に消します。元に戻せません。よろしいですか')\">"; // ★完全削除 チェックを入れたものをまとめて送るフォームです。1件も選んでいなければ送らず、選んでいれば一度だけ確かめます。
             html += "<div class='purge-bar'><button class='purge'>選んだものを完全に消す</button></div>"; // ★完全削除 一番上に、完全に消すボタンを1つだけ置きます。
