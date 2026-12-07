@@ -376,15 +376,6 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         return todos.size() - visibleTodos().size(); // ★済フォルダ 全体から、見えている数を引きます。
     } // ★済フォルダ
 
-    static String titleOf(int id) { // ★済フォルダ 番号から、やることの文字を返すメソッドです。お知らせに「何を済フォルダに入れたか」を出すのに使います。
-        for (Todo todo : todos) { // ★済フォルダ 1件ずつ見て、
-            if (todo.getId() == id) { // ★済フォルダ 番号が一致したら、
-                return todo.getTitle(); // ★済フォルダ その文字を返します。
-            } // ★済フォルダ
-        } // ★済フォルダ
-        return ""; // ★済フォルダ 見つからなければ空です。
-    } // ★済フォルダ
-
     static String folderDate(Todo todo) { // ★済フォルダ 済フォルダに入った日時を返すメソッドです。削除したものは削除の日時、完了したものは完了の日時です。
         return todo.isTrashed() ? todo.getTrashedAt() : todo.getDoneAt(); // ★済フォルダ 削除していれば削除の日時、そうでなければ完了の日時を返します。
     } // ★済フォルダ
@@ -1018,8 +1009,6 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .title{font-family:'Zen Maru Gothic',sans-serif;font-size:26px;font-weight:700;color:var(--navy);margin:2px 0 0}
         .pill{font-size:12px;font-weight:700;color:var(--blue);background:var(--blue-soft);border-radius:999px;padding:5px 10px;white-space:nowrap}
         .banner{display:flex;gap:8px;align-items:center;background:#FDF4F0;border:1px solid #E9C2B3;border-radius:12px;padding:10px 12px;font-size:13px;line-height:1.45;color:#7C2F1B;margin-bottom:12px}
-        .notice{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--blue-soft);color:var(--navy);border-radius:12px;padding:8px 8px 8px 12px;font-size:14px;margin-bottom:12px}
-        .notice a{flex:none;display:inline-flex;align-items:center;min-height:40px;background:var(--blue);color:#fff;text-decoration:none;border-radius:999px;padding:0 16px;font-weight:700}
         .add{display:flex;gap:8px;align-items:center;margin-bottom:4px}
         .add input{flex:1;min-width:0;height:46px;border:0;border-bottom:2px dashed #C7CDD6;background:transparent;font-size:16px;padding:0 4px;outline:0}
         .add input:focus{border-bottom-color:var(--blue)}
@@ -1089,7 +1078,6 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .folder li span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
         .folder li time{flex:none;font-size:11px;color:var(--muted)}
         .folder li a{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid #B9C9EA;border-radius:999px;color:var(--blue);background:#fff;text-decoration:none;font-size:13px;font-weight:700}
-        .notice.near{margin:16px 0 0}
         .clear{text-align:right;margin:8px 0 0}
         .clear button{background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;min-height:36px;padding:0 10px;border-radius:999px}
         .clear button:hover{color:#B91C1C;background:#FDECEC}
@@ -1324,15 +1312,8 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             } // ★画面
             html += "</ul>"; // ★画面 一覧を閉じます。
         } // ★画面
-        if ("msg=trash".equals(query) && !lastDeletedIds.isEmpty()) { // ★済フォルダで移動 削除したあとなら、済フォルダのすぐ上に、
-            html += "<p class='notice near'><span>「" + escapeHtml(titleOf(lastDeletedIds.get(0))) + "」を済フォルダに入れました</span><a href='/undo'>元に戻す</a></p>"; // ★済フォルダで移動 何を入れたかと「元に戻す」ボタンを出します。
-        } else if ("msg=cleared".equals(query) && !lastDeletedIds.isEmpty()) { // ★済フォルダで移動 全部消したあとなら、
-            html += "<p class='notice near'><span>" + lastDeletedIds.size() + "件を済フォルダに入れました</span><a href='/undo'>元に戻す</a></p>"; // ★済フォルダで移動 件数と「元に戻す」ボタンです。
-        } else if ("msg=restored".equals(query)) { // ★済フォルダで移動 元に戻したあとなら、
-            html += "<p class='notice near'><span>元に戻しました</span></p>"; // ★済フォルダで移動 そう伝えます。
-        } // ★済フォルダで移動
         List<Todo> folder = folderTodos(); // ★済フォルダ 済フォルダの中身です。
-        html += "<details class='folder'><summary>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder.size() + "件</span></b><small>完了の6件目より古いものと、削除したものが入っています。30日たつと完全に消えます</small></div></summary>"; // ★済フォルダ 見出しです。押すと中身が開き、もう一度押すと閉じます。
+        html += "<details class='folder' id='folder'" + ("folder=open".equals(query) ? " open" : "") + "><summary>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder.size() + "件</span></b><small>完了の6件目より古いものと、削除したものが入っています。30日たつと完全に消えます</small></div></summary>"; // ★済フォルダ 見出しです。押すと中身が開き、もう一度押すと閉じます。
         if (!folder.isEmpty()) { // ★済フォルダ 中身があれば、
             html += "<ul>"; // ★済フォルダ 中身の一覧の始まりです。
             for (Todo todo : folder) { // ★済フォルダ 新しく入った順に1件ずつ、
@@ -1476,7 +1457,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                         break; // ★済フォルダ 見つかったので抜けます。
                     } // ★済フォルダ
                 } // ★済フォルダ
-                redirect(exchange, "/?msg=trash"); // ★済フォルダ 一覧に戻って、「済フォルダに入れました」と「元に戻す」を出してもらいます。
+                redirect(exchange, "/"); // ★済フォルダで変更 一覧に戻ります（お知らせは出しません。戻すときは済フォルダの「戻す」を使います）。
                 return; // ★済フォルダ ここで抜けます。
             } else if ((path.equals("/undo") || path.equals("/restore")) && method.equals("GET")) { // ★済フォルダ 「元に戻す」が押されたら（/restore?id=〜 は前の版のリンクのためです）、
                 String q = exchange.getRequestURI().getQuery(); // ★済フォルダ URLの「?」より後ろです。
@@ -1503,7 +1484,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     } // ★並べ替え
                 } // ★並べ替え
                 lastDeletedIds = new ArrayList<>(); // ★済フォルダ 2回戻さないように、覚えていた番号を空にします。
-                redirect(exchange, "/?msg=restored"); // ★済フォルダ 一覧に戻って、「元に戻しました」を出してもらいます。
+                redirect(exchange, "/?folder=open#folder"); // ★済フォルダで変更 済フォルダを開いたまま、その場所に戻ります。続けてほかのものも戻せます。
                 return; // ★済フォルダ ここで抜けます。
             } else if (path.equals("/edit") && method.equals("POST")) { // ★書き換え 「保存」が押されたら、
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★書き換え 送られてきた中身を読みます。
@@ -1562,7 +1543,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                     updateTodo(todo); // ★済フォルダ データベースにも書き込み、
                     lastDeletedIds.add(todo.getId()); // ★済フォルダ 番号を覚えます。
                 } // ★済フォルダ
-                redirect(exchange, "/?msg=cleared"); // ★済フォルダ 一覧に戻って、件数と「元に戻す」を出してもらいます。
+                redirect(exchange, "/"); // ★済フォルダで変更 一覧に戻ります（お知らせは出しません）。
                 return; // ★済フォルダ ここで抜けます。
             } else if (path.equals("/")) { // パスが「/」（トップページ）のときです。この行は元のままです。
                 message = layout("わたしのTodo", "todo", todoMain(exchange.getRequestURI().getQuery()), secretaryCards(true, "/")); // ★画面で作り直し 左にTodoのノート、右（タブレットだけ）にSecretaryを並べた画面を組み立てます。
