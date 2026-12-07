@@ -1032,6 +1032,16 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         } // ★秘書
     } // ★秘書
 
+    static void sweepSeen() throws IOException { // ★記録の掃除 読んだメールの記録のうち、30日より古いものを消すメソッドです。画面を開いたときと、起動したときに呼びます。
+        int keep = Math.max(KEEP_DAYS, Integer.parseInt(config("lookback.days", "2")) + 1); // ★記録の掃除 残す日数です。ふつうは30日ですが、受信箱を見る範囲（lookback.days）がそれより長いときは、その日数まで残します（消したメールをもう一度読まないためです）。
+        try (PreparedStatement ps = conn.prepareStatement("DELETE FROM secretary_seen WHERE seen_at < datetime('now', 'localtime', ?)")) { // ★記録の掃除 読んだ日時が「今からkeep日前」より古い行を消すSQLです。
+            ps.setString(1, "-" + keep + " days"); // ★記録の掃除 ?に「-30 days」のような文を入れます。
+            ps.executeUpdate(); // ★記録の掃除 実行します。
+        } catch (SQLException e) { // ★記録の掃除
+            throw new IOException(e); // ★記録の掃除
+        } // ★記録の掃除
+    } // ★記録の掃除
+
     static List<String[]> loadSeen() throws IOException { // ★秘書 秘書が最近読んだメールを、新しい順に20通分返すメソッドです。
         List<String[]> list = new ArrayList<>(); // ★秘書 {読んだ時刻, 件名, 結果} をためる入れ物です。
         try (PreparedStatement ps = conn.prepareStatement("SELECT seen_at, subject, result FROM secretary_seen ORDER BY seen_at DESC LIMIT 20"); // ★秘書 新しい順に20行取り出すSQLです。
@@ -1435,6 +1445,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
 
     static String todoMain(String query) throws IOException { // ★画面 Todoの画面（ノートの部分）を組み立てるメソッドです。
         sweepFolder(); // ★画面 開くたびに、済フォルダで30日たったものを消します。
+        sweepSeen(); // ★記録の掃除 読んだメールの記録も、30日たったものを消します。
         List<Todo> active = activeTodos(); // ★画面 まだ終わっていないものです。
         List<Todo> done = recentDone(); // ★画面 新しい完了5件です。
         String date = LocalDate.now().format(DateTimeFormatter.ofPattern("M月d日（E）", Locale.JAPANESE)); // ★画面 今日の日付です。
@@ -1891,6 +1902,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         if (!PASTE_ONLY) { // ★メール登録 貼り付けだけのMacでなければ、
             loadSecretaryConfig(); // ★秘書 秘書の設定ファイルを読みます。
         } // ★メール登録
+        sweepSeen(); // ★記録の掃除 起動したときにも、30日たった読んだメールの記録を消します。
         List<String[]> seenBefore = loadSeen(); // ★画面 前に読んだメールの記録です。
         if (!seenBefore.isEmpty() && seenBefore.get(0)[0].length() >= 16) { // ★画面 記録があれば、
             lastRunAt = seenBefore.get(0)[0].substring(11, 16); // ★画面 いちばん新しい記録の時刻を「前回」にします（アプリを起動し直しても「－」にならないようにするためです）。
