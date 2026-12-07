@@ -1076,8 +1076,14 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .folder ul{list-style:none;margin:0;padding:0 14px 6px}
         .folder li{display:flex;align-items:center;gap:10px;padding:6px 0;border-top:1px solid #EEEAE2;font-size:14px}
         .folder li span{flex:1;min-width:0;overflow-wrap:anywhere;color:var(--muted)}
-        .folder li time{flex:none;font-size:11px;color:var(--muted)}
+        .folder li time{display:block;font-size:11px;color:var(--muted)}
         .folder li a{flex:none;display:inline-flex;align-items:center;min-height:36px;padding:0 14px;border:1px solid #B9C9EA;border-radius:999px;color:var(--blue);background:#fff;text-decoration:none;font-size:13px;font-weight:700}
+        .folder form{margin:0}
+        .purge-bar{text-align:right;padding:2px 14px 6px}
+        .purge{min-height:36px;padding:0 12px;border:0;border-radius:999px;background:none;color:var(--muted);font-size:12px;cursor:pointer}
+        .purge:hover{color:#9C3B22;background:#FDF4F0}
+        .folder .pick{flex:none;width:36px;height:36px;margin-left:-8px;display:grid;place-items:center;cursor:pointer}
+        .folder .pick input{width:18px;height:18px;margin:0;accent-color:var(--blue);cursor:pointer}
         .clear{text-align:right;margin:8px 0 0}
         .clear button{background:none;border:0;color:var(--muted);font-size:12px;cursor:pointer;min-height:36px;padding:0 10px;border-radius:999px}
         .clear button:hover{color:#B91C1C;background:#FDECEC}
@@ -1315,13 +1321,16 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         List<Todo> folder = folderTodos(); // ★済フォルダ 済フォルダの中身です。
         html += "<details class='folder' id='folder'" + ("folder=open".equals(query) ? " open" : "") + "><summary>" + ICON_FOLDER + "<div><b>済フォルダ <span>" + folder.size() + "件</span></b><small>完了の6件目より古いものと、削除したものが入っています。30日たつと完全に消えます</small></div></summary>"; // ★済フォルダ 見出しです。押すと中身が開き、もう一度押すと閉じます。
         if (!folder.isEmpty()) { // ★済フォルダ 中身があれば、
+            html += "<form method='post' action='/purge' onsubmit=\"var n=this.querySelectorAll('input[name=id]:checked').length;return n>0&&confirm('選んだ'+n+'件を完全に消します。元に戻せません。よろしいですか')\">"; // ★完全削除 チェックを入れたものをまとめて送るフォームです。1件も選んでいなければ送らず、選んでいれば一度だけ確かめます。
+            html += "<div class='purge-bar'><button class='purge'>選んだものを完全に消す</button></div>"; // ★完全削除 一番上に、完全に消すボタンを1つだけ置きます。
             html += "<ul>"; // ★済フォルダ 中身の一覧の始まりです。
             for (Todo todo : folder) { // ★済フォルダ 新しく入った順に1件ずつ、
                 String put = folderDate(todo); // ★済フォルダ 済フォルダに入った日時です。
                 String when = put.length() >= 10 ? (todo.isTrashed() ? "削除 " : "完了 ") + LocalDate.parse(put.substring(0, 10)).format(DateTimeFormatter.ofPattern("M/d")) : ""; // ★済フォルダ 「削除 12/7」「完了 12/6」の形にします。
-                html += "<li><span>" + escapeHtml(todo.getTitle()) + "</span><time>" + when + "</time><a href='/restore?id=" + todo.getId() + "'>戻す</a></li>"; // ★済フォルダ やること・日付・「戻す」ボタンの1行です。
+                html += "<li><label class='pick'><input type='checkbox' name='id' value='" + todo.getId() + "' aria-label='" + escapeHtml(todo.getTitle()) + "を選ぶ'></label>"; // ★完全削除 選ぶためのチェック欄です。
+                html += "<span>" + escapeHtml(todo.getTitle()) + "<time>" + when + "</time></span><a href='/restore?id=" + todo.getId() + "'>戻す</a></li>"; // ★済フォルダ やること・日付・「戻す」ボタンです。
             } // ★済フォルダ
-            html += "</ul>"; // ★済フォルダ 一覧を閉じます。
+            html += "</ul></form>"; // ★済フォルダ 一覧とフォームを閉じます。
         } // ★済フォルダ
         html += "</details>"; // ★済フォルダ 済フォルダを閉じます。
         html += "<form class='clear' method='post' action='/clear'><button>全部消す（済フォルダへ）</button></form></main>";
@@ -1486,6 +1495,22 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                 lastDeletedIds = new ArrayList<>(); // ★済フォルダ 2回戻さないように、覚えていた番号を空にします。
                 redirect(exchange, "/?folder=open#folder"); // ★済フォルダで変更 済フォルダを開いたまま、その場所に戻ります。続けてほかのものも戻せます。
                 return; // ★済フォルダ ここで抜けます。
+            } else if (path.equals("/purge") && method.equals("POST")) { // ★完全削除 済フォルダの「選んだものを完全に消す」が押されたら、
+                String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★完全削除 送られてきた中身（例：id=3）を読みます。
+                List<Integer> ids = new ArrayList<>(); // ★完全削除 チェックを入れたものの番号を集める入れ物です。
+                for (String pair : form.split("&")) { // ★完全削除 「id=3&id=5」を「&」で区切って1つずつ見て、
+                    if (pair.startsWith("id=")) { // ★完全削除 「id=」で始まるものなら、
+                        ids.add(parseId(pair.substring(3))); // ★完全削除 その番号を集めます。
+                    } // ★完全削除
+                } // ★完全削除
+                for (Todo todo : folderTodos()) { // ★完全削除 済フォルダの中だけを見ます（一覧に見えているものは、まちがって消さないようにします）。
+                    if (ids.contains(todo.getId())) { // ★完全削除 チェックを入れたものなら、
+                        todos.remove(todo); // ★完全削除 入れ物から取りのぞき、
+                        deleteTodo(todo.getId()); // ★完全削除 データベースからも完全に消します。
+                    } // ★完全削除
+                } // ★完全削除
+                redirect(exchange, "/?folder=open#folder"); // ★完全削除 済フォルダを開いたまま、その場所に戻ります。
+                return; // ★完全削除 ここで抜けます。
             } else if (path.equals("/edit") && method.equals("POST")) { // ★書き換え 「保存」が押されたら、
                 String form = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8); // ★書き換え 送られてきた中身を読みます。
                 int id = parseId(formValue(form, "id")); // ★書き換え どのTodoかです。
