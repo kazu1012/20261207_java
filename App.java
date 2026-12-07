@@ -1102,7 +1102,8 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             nextRunAt = hhmm(now.plusMinutes(Integer.parseInt(config("check.minutes", "30")))); // ★画面 次に読む時刻を覚えます。
             mailStatus = "新しいメール " + read + " 通を読んで、" + written + " 件をTodoに書き込みました"; // ★秘書 結果を画面に出してもらいます。
         } catch (ConnectException e) { // ★秘書 つながらなかったら（Ollamaかメールサーバー）、
-            mailStatus = "つながりませんでした（Ollamaのアプリが起動しているか、ネットにつながっているか確かめてください）"; // ★秘書 そう伝えます。読んだ記録はしないので、次の回にもう一度読みます。
+            mailStatus = "つながりませんでした（メールを読む係が起動しているか、ネットにつながっているか確かめてください）"; // ★画面で変更 AIの名前は出しません。
+            System.out.println("受信箱を読めませんでした：Ollamaかメールサーバーにつながりません（" + e.getMessage() + "）"); // ★画面で変更 くわしい原因はターミナルに出します。 // ★秘書 そう伝えます。読んだ記録はしないので、次の回にもう一度読みます。
         } catch (Exception e) { // ★秘書 そのほかの問題が起きたら、
             mailStatus = "受信箱を読めませんでした：" + e.getMessage(); // ★秘書 中身を添えて伝えます。
         } // ★秘書
@@ -1508,14 +1509,14 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         if (!secretaryMessage.isEmpty()) { // ★画面 前に頼んだ結果があれば、
             html += "<p class='msg'>" + escapeHtml(secretaryMessage) + "</p>"; // ★画面 結果を出します。
         } // ★画面
-        if (!secretaryRaw.isEmpty() && !aside) { // ★画面 AIの答えそのものがあれば（Secretaryの画面だけ）、
-            html += "<pre>" + escapeHtml(secretaryRaw) + "</pre>"; // ★画面 確かめられるように出します。
+        if (!secretaryRaw.isEmpty() && !aside && secretaryMessage.startsWith("うまく読み取れません")) { // ★画面 AIの答えそのものがあれば（Secretaryの画面だけ）、★画面で変更 うまく読み取れなかったときだけ出します。
+            html += "<p class='hint'>読み取った内容：</p><pre>" + escapeHtml(secretaryRaw) + "</pre>"; // ★画面 確かめられるように出します。
         } // ★画面
         html += "<form method='post' action='/secretary/ask' onsubmit=\"this.querySelector('button').textContent='読んでいます…（30秒ほど）'\"><input type='hidden' name='back' value='" + back + "'>"; // ★画面 フォームの始まりです。押したら、ボタンの文字を変えて待っていることを伝えます。
         html += "<p><label class='small'>受信日 <input type='date' name='received' value='" + LocalDate.now() + "'></label></p>"; // ★画面 受信日の欄です。
         html += "<textarea name='mail' rows='" + (aside ? 3 : 8) + "' aria-label='メールの件名と本文' placeholder='Gmail以外のメールは、ここに件名と本文を貼ってください'></textarea>"; // ★画面 メールを貼る欄です。
         html += "<p style='text-align:right;margin:8px 0 0'><button class='btn line'>読んでもらう</button></p></form></details></section>"; // ★画面 ボタンと、カードの終わりです。
-        html += "<p class='privacy'>メールを読むAIは、このMacの中（Ollama の " + OLLAMA_MODEL + "）だけで動きます。メールの中身は外に出ません。</p>"; // ★画面 安全の決まりを一言だけ出します。
+        html += "<p class='privacy'>メールは、このMacの中だけで読みます。メールの中身は外に出ません。</p>"; // ★画面で変更 使う人にAIを意識させないよう、AIやモデルの名前は出さないことにしました（モデルの名前は起動のときにターミナルに出ます）。 // ★画面 安全の決まりを一言だけ出します。
         return html; // ★画面 返します。
     } // ★画面
 
@@ -1547,6 +1548,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         openDb(); // ★変更 起動時にtodos.dbにつなぎます（無ければ作り、初回だけtodos.csvの内容を移します）。
         load(); // ★変更 データベースから全件を読み込みます。
         System.out.println("保存先: " + DB_FILE.toAbsolutePath()); // ★変更 todos.dbの場所（フルパス）をターミナルに1行表示します。
+        System.out.println("メールを読むAI: Ollama の " + OLLAMA_MODEL + "（このMacの中だけで動きます）"); // ★画面 画面にはAIの名前を出さないので、どのモデルを使っているかはターミナルに出します。
         server.createContext("/", exchange -> {
             
             System.out.println("ハンドラが動いた"); // ← ここに追加。アクセスが来るたびに、ターミナルにこの文字を表示します。
@@ -1847,14 +1849,16 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
                         } else if (secretaryRaw.startsWith("なし")) { // ★秘書 「なし」と答えたら、
                             secretaryMessage = "期限のあるやることは見つかりませんでした"; // ★秘書 そう伝えます。Todoには何も書きません。
                         } else { // ★秘書 どちらでもなければ、
-                            secretaryMessage = "答えを読み取れませんでした。下の「Ollamaの答え」を見てください"; // ★秘書 推測で書き込まず、答えを見てもらいます。
+                            secretaryMessage = "うまく読み取れませんでした。お手数ですが、Todoに手で書いてください"; // ★秘書 推測で書き込まず、答えを見てもらいます。
                         } // ★秘書
                     } catch (ConnectException e) { // ★秘書 Ollamaにつながらなかったら、
-                        secretaryMessage = "Ollamaにつながりません。Ollamaのアプリが起動しているか確かめてください"; // ★秘書 いちばん多い原因を伝えます。
+                        secretaryMessage = "メールを読む係が起動していません。起動してから、もう一度押してください"; // ★画面で変更 使う人にはAIの名前を出さず、
+                        System.out.println("Ollamaにつながりません（" + OLLAMA_URL + "）。Ollamaを起動してください"); // ★画面で変更 くわしい原因はターミナルに出します。 // ★秘書 いちばん多い原因を伝えます。
                     } catch (HttpTimeoutException e) { // ★秘書 3分待っても答えが来なかったら、
                         secretaryMessage = "3分待っても答えが返りませんでした。もう一度押してみてください"; // ★秘書 そう伝えます。
                     } catch (IOException e) { // ★秘書 そのほかの問題が起きたら、
-                        secretaryMessage = "Ollamaとのやりとりで問題が起きました：" + e.getMessage(); // ★秘書 中身を添えて伝えます。
+                        secretaryMessage = "メールを読む途中で問題が起きました。もう一度押してください"; // ★画面で変更 使う人にはAIの名前を出さず、
+                        System.out.println("Ollamaとのやりとりで問題が起きました：" + e.getMessage()); // ★画面で変更 くわしい原因はターミナルに出します。 // ★秘書 中身を添えて伝えます。
                     } catch (InterruptedException e) { // ★秘書 待っている途中で止められたら、
                         Thread.currentThread().interrupt(); // ★秘書 止められたことを覚えておきます（Javaの決まった書き方です）。
                         secretaryMessage = "途中で止まりました"; // ★秘書 そう伝えます。
