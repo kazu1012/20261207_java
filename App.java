@@ -1231,7 +1231,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
         .stats small{display:block;font-size:11px;color:var(--muted)}.stats b{font-size:16px}
         .stats .w{background:#FDF4F0}.stats .w small,.stats .w b{color:var(--mail)}
         .status{font-size:12px;color:var(--muted);text-align:center;margin:8px 0 0}
-        .status.left{text-align:left;padding-right:6em}
+        .status.left{text-align:left;padding:0 3em}
         .log{list-style:none;margin:0;padding:0}
         .log li{display:flex;gap:10px;padding:8px 0;border-bottom:1px solid #EEEAE2;font-size:13px;line-height:1.45}
         .log li:last-child{border-bottom:0}
@@ -1495,7 +1495,7 @@ public class App { // Appクラス（処理をまとめるまとまり）です�
             html += "<form class='forget' method='post' action='/secretary/forget' onsubmit=\"return confirm('メールの登録を消します。このMacのキーチェーンからアプリパスワードも消します。よろしいですか')\"><input type='hidden' name='back' value='" + back + "'><button>登録を消す</button></form>"; // ★メール登録 登録を消すボタンです。押すと一度だけ確かめます。
         } else { // ★画面 設定がなければ、
             if (PASTE_ONLY) { // ★メール登録 貼り付けだけのMacなら、
-                html += "<p class='status left'>このMacでは、下の欄にメールを貼って読んでもらう形だけを使います</p>"; // ★画面で変更 左寄せにし、右に6文字分あけて、1行の字数を6文字減らしました。 // ★メール登録 登録ボタンは出さず、そう伝えます。
+                html += "<p class='status left'>このMacでは、下の欄にメールを貼って読んでもらう形だけを使います</p>"; // ★画面で変更 文は左寄せにし、左右に3文字ずつあけて、1行の字数を6文字減らしました（文の塊は真ん中に来ます）。 // ★メール登録 登録ボタンは出さず、そう伝えます。
             } else { // ★メール登録 そうでなければ、
                 html += setupForm(back); // ★メール登録で変更 「メールを登録する」ボタンと登録の欄を出します（前は README を見てファイルを作ってもらっていました）。
             } // ★メール登録
